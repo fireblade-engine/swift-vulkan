@@ -40,7 +40,9 @@ let package = Package(
         .library(name: "SPIRVReflect", targets: ["SPIRVReflect"])
     ],
     targets: binaries + [
-        .plugin(name: "VulkanRuntimeFiles", capability: .buildTool()),
+        // Copies one file; the VulkanRuntimeFiles plugin runs it, so no platform copy command is needed.
+        .executableTarget(name: "VulkanRuntimeCopy"),
+        .plugin(name: "VulkanRuntimeFiles", capability: .buildTool(), dependencies: ["VulkanRuntimeCopy"]),
         .target(
             name: "Vulkan",
             dependencies: artifacts("CVolk", nil) + artifacts("CMoltenVK", .when(platforms: [.iOS, .tvOS])),
