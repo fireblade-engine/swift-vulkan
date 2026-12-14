@@ -1,0 +1,159 @@
+#!/usr/bin/env python3
+"""Fetches the official LunarG Vulkan SDK libraries and headers for one platform.
+
+Usage: fetch-vulkan-sdk.py <mac|linux|windows> <sdk-version>
+
+Downloads the SDK named in LunarG's files.json, checks its SHA-256 against that index, and extracts the parts that hold
+libraries, headers and layer manifests into a per-version cache directory, whose path it prints:
+  mac:     <cache>/macOS/lib, <cache>/macOS/include, <cache>/macOS/share   (universal libraries)
+  linux:   <cache>/x86_64/lib, <cache>/x86_64/include                       (x86_64 static libraries, libstdc++)
+  windows: <cache>/Lib, <cache>/Include                                    (x64 release libraries, DLL C runtime)
+Installers are never run. Used by Scripts/package-sdk.sh; the mac and windows installers need the py7zr package,
+installed into a private virtual environment when missing.
+"""
+
+import hashlib
+import io
+import json
+import os
+import struct
+import tarfile
+import subprocess
+import sys
+import tempfile
+import urllib.request
+import venv
+import zipfile
+
+INDEX_URL = "https://vulkan.lunarg.com/sdk/files.json"
+DOWNLOAD_URL = "https://sdk.lunarg.com/sdk/download/{version}/{platform}/{file_name}"
+PAYLOAD_MARKERS = {"mac": ("macOS/lib/", "macOS/include/", "macOS/share/"), "windows": ("Lib/", "Include/"), "linux": ()}
+LINUX_PARTS = ("x86_64/lib/", "x86_64/include/")
+SEVEN_ZIP_SIGNATURE = b"7z\xbc\xaf\x27\x1c"
+# LunarG's servers refuse Python's default urllib client (HTTP 403).
+HEADERS = {"User-Agent": "fireblade-build/1.0"}
+
+
+def open_url(url):
+    return urllib.request.urlopen(urllib.request.Request(url, headers=HEADERS))
+
+
+def ensure_py7zr(cache_root):
+    """Re-runs this script in a private virtual environment with py7zr when the current Python lacks it."""
+    try:
+        import py7zr  # noqa: F401
+        return
+    except ImportError:
+        pass
+    if os.environ.get("FRB_VULKAN_SDK_VENV"):
+        sys.exit("py7zr is missing even in the private virtual environment")
+    env_dir = os.path.join(cache_root, "venv")
+    python = os.path.join(env_dir, "Scripts" if os.name == "nt" else "bin", "python.exe" if os.name == "nt" else "python3")
+    if not os.path.exists(python):
+        venv.create(env_dir, with_pip=True)
+        subprocess.check_call([python, "-m", "pip", "install", "--quiet", "py7zr"])
+    env = dict(os.environ, FRB_VULKAN_SDK_VENV="1")
+    sys.exit(subprocess.call([python, "-I", os.path.abspath(__file__)] + sys.argv[1:], env=env))
+
+
+def sdk_file(platform, version):
+    with open_url(INDEX_URL) as response:
+        index = json.load(response)
+    try:
+        files = index[platform][version]["files"]
+    except KeyError:
+        sys.exit(f"LunarG has no {platform} SDK {version}")
+    for entry in files:
+        if entry["name"] == "SDK":
+            return entry["file_name"], entry["sha"]
+    sys.exit(f"LunarG lists no SDK installer for {platform} {version}")
+
+
+def installer_bytes(platform, path):
+    if platform == "windows":
+        with open(path, "rb") as handle:
+            return handle.read()
+    with zipfile.ZipFile(path) as archive:
+        name = next(n for n in archive.namelist() if n.endswith("Contents/Resources/installer.dat"))
+        return archive.read(name)
+
+
+def payloads(data):
+    """Yields every complete 7z archive embedded in the installer (Qt Installer Framework payloads)."""
+    position = 0
+    while True:
+        position = data.find(SEVEN_ZIP_SIGNATURE, position)
+        if position < 0:
+            return
+        next_header_offset, next_header_size = struct.unpack_from("<QQ", data, position + 12)
+        total = 32 + next_header_offset + next_header_size
+        if 32 < total <= len(data) - position:
+            yield data[position:position + total]
+        position += len(SEVEN_ZIP_SIGNATURE)
+
+
+def extract_linux(path, version, target):
+    """Extracts the library and header folders of the Linux tarball (<version>/x86_64/...) into target/x86_64."""
+    prefix = f"{version}/"
+    with tarfile.open(path, "r:xz") as archive:
+        members = []
+        for member in archive.getmembers():
+            name = member.name[len(prefix):] if member.name.startswith(prefix) else ""
+            if name.startswith(LINUX_PARTS) and (member.isfile() or member.isdir() or member.issym()):
+                member.name = name
+                members.append(member)
+        if not members:
+            sys.exit(f"No library or header folder found in {path}")
+        archive.extractall(path=target, members=members, filter="data")
+
+
+def main():
+    if len(sys.argv) != 3 or sys.argv[1] not in PAYLOAD_MARKERS:
+        sys.exit(__doc__)
+    platform, version = sys.argv[1], sys.argv[2]
+    cache_root = os.path.join(tempfile.gettempdir(), "fireblade-vulkan-sdk")
+    target = os.path.join(cache_root, f"{platform}-{version}")
+    if os.path.exists(os.path.join(target, ".complete")):
+        print(target)
+        return
+    os.makedirs(cache_root, exist_ok=True)
+    if platform != "linux":
+        ensure_py7zr(cache_root)
+
+    file_name, expected_sha = sdk_file(platform, version)
+    download = os.path.join(cache_root, file_name)
+    if not os.path.exists(download) or hashlib.sha256(open(download, "rb").read()).hexdigest() != expected_sha:
+        print(f"Downloading {file_name}", file=sys.stderr)
+        with open_url(DOWNLOAD_URL.format(version=version, platform=platform, file_name=file_name)) as response, \
+                open(download, "wb") as handle:
+            while chunk := response.read(1 << 20):
+                handle.write(chunk)
+    actual_sha = hashlib.sha256(open(download, "rb").read()).hexdigest()
+    if actual_sha != expected_sha:
+        sys.exit(f"{file_name}: SHA-256 {actual_sha} does not match LunarG's {expected_sha}")
+
+    if platform == "linux":
+        extract_linux(download, version, target)
+        open(os.path.join(target, ".complete"), "w").close()
+        print(target)
+        return
+
+    import py7zr
+    extracted = 0
+    for payload in payloads(installer_bytes(platform, download)):
+        try:
+            with py7zr.SevenZipFile(io.BytesIO(payload)) as archive:
+                if any(name.startswith(PAYLOAD_MARKERS[platform]) for name in archive.getnames()):
+                    archive.reset()
+                    archive.extractall(path=target)
+                    extracted += 1
+        except py7zr.exceptions.Bad7zFile:
+            continue
+    if extracted == 0:
+        sys.exit(f"No library or header payload found in {file_name}")
+    open(os.path.join(target, ".complete"), "w").close()
+    print(target)
+
+
+if __name__ == "__main__":
+    main()
