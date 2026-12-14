@@ -60,11 +60,22 @@ struct VulkanSDKPathsTests {
         }
     }
 
-    @Test("The packaged loader loads, passes the version check and lists the packaged layers, without a GPU driver")
-    func testPackagedLoaderListsPackagedLayers() throws {
+    @Test("The packaged loader loads and passes the version check, without a GPU driver")
+    func testPackagedLoaderLoads() throws {
         let diagnostics = try VulkanEnvironmentManager.setupLoaderEnvironment(layout: .host)
         let paths = try VulkanSDKPaths(layout: .host, bundle: VulkanResourceBundle.bundle, fileManager: .default)
         #expect(diagnostics.activeLoadedDylibPath.hasSuffix(paths.loaderLibraryURL.lastPathComponent))
+    }
+
+    @Test(
+        "The packaged loader lists the packaged layers, without a GPU driver",
+        .enabled(
+            if: !ProcessElevation.isElevated,
+            "the Windows loader ignores VK_ADD_LAYER_PATH in an elevated process (GitHub's Windows runners run elevated)"
+        )
+    )
+    func testPackagedLoaderListsPackagedLayers() throws {
+        try VulkanEnvironmentManager.setupLoaderEnvironment(layout: .host)
         var count: UInt32 = 0
         #expect(vkEnumerateInstanceLayerProperties(&count, nil) == VK_SUCCESS)
         var properties = [VkLayerProperties](repeating: VkLayerProperties(), count: Int(count))

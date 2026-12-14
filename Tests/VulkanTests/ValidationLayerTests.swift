@@ -4,7 +4,8 @@ import Testing
 
 @Test(
     "An instance with the packaged validation layer enabled is created",
-    .enabled(if: VulkanDriverAvailability.isAvailable, "no Vulkan GPU driver on this machine")
+    .enabled(if: VulkanDriverAvailability.isAvailable, "no Vulkan GPU driver on this machine"),
+    .enabled(if: !ProcessElevation.isElevated, "the Windows loader ignores VK_ADD_LAYER_PATH in an elevated process")
 )
 func testInstanceWithValidationLayer() throws {
     try VulkanEnvironmentManager.setupLoaderEnvironment(layout: .host)
