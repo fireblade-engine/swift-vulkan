@@ -7,13 +7,16 @@
 //
 
 import Foundation
+#if os(Windows)
+import WinSDK
+#endif
 
-/// Central controller responsible for configuring the process environment, loading the Vulkan loader framework,
-/// binding Volk function pointers, and verifying runtime driver integrity.
+/// Central controller responsible for configuring the process environment, loading the Vulkan loader, binding Volk
+/// function pointers, and verifying runtime driver integrity.
 ///
-/// Ensures hermetic execution by setting required Vulkan loader environment variables (`VK_DRIVER_FILES`,
-/// `VK_ADD_LAYER_PATH`, `DYLD_LIBRARY_PATH`), dynamically opening the bundled loader library, and detecting
-/// system library contamination.
+/// Points the loader at the packaged layers (`VK_ADD_LAYER_PATH`; on macOS also the packaged driver with
+/// `VK_DRIVER_FILES` and `DYLD_LIBRARY_PATH`), opens the packaged loader library by path on every desktop platform,
+/// and on macOS detects a system loader shadowing it.
 public enum VulkanEnvironmentManager {
     /// Indicates whether the Vulkan loader environment has been successfully configured.
     nonisolated(unsafe) public private(set) static var isConfigured: Bool = false
@@ -77,9 +80,11 @@ public enum VulkanEnvironmentManager {
 
     /// Prepares the Vulkan loader once per process and binds volk to it.
     ///
-    /// On macOS it points the loader at the package's own MoltenVK driver and validation layers (environment
-    /// variables), opens the package's loader by path and initializes volk with it, so no system-wide Vulkan
-    /// installation takes part. On Windows and Linux volk loads the loader the GPU driver or the distribution installs.
+    /// The package carries the Khronos loader and the layers on every desktop platform, so no system-wide Vulkan SDK
+    /// takes part and every platform validates with the same layer versions. The loader is pointed at the packaged
+    /// layer manifests (`VK_ADD_LAYER_PATH`, which keeps the system's layers, such as a GPU vendor's, visible), opened
+    /// by path, and volk is initialized with it. On macOS the loader is also given the package's MoltenVK driver;
+    /// on Windows and Linux it finds the GPU driver the system installs.
     ///
     /// - Parameter layout: The runtime file names of the platform (`.host`).
     /// - Returns: Diagnostics reporting the files, versions and environment variables in use.
@@ -91,47 +96,44 @@ public enum VulkanEnvironmentManager {
             return existing
         }
 
-        #if canImport(Darwin)
+        #if canImport(Darwin) || os(Windows) || os(Linux)
         let bundle = VulkanResourceBundle.bundle
         let sdkPaths = try VulkanSDKPaths(layout: layout, bundle: bundle, fileManager: .default)
-        let layerManifests = sdkPaths.explicitLayerManifestURLs.map(\.path).joined(separator: ":")
+        let layerManifests = try sdkPaths.explicitLayerManifestURLs.map(nativePath).joined(separator: pathListSeparator)
+        let setVars = try configureEnvironmentVariables(try loaderEnvironment(paths: sdkPaths, layerManifests: layerManifests))
 
-        let setVars = try configureEnvironmentVariables(
-            explicitLayerPath: layerManifests,
-            moltenVKIcdJsonPath: sdkPaths.icdJsonURL.path,
-            dyldLibPath: sdkPaths.resourceURL.path
-        )
+        let loaderPath = try nativePath(sdkPaths.loaderLibraryURL)
+        let procAddr = try openLoader(at: loaderPath)
+        volkInitializeCustom(procAddr)
 
-        let loaderPath = sdkPaths.loaderLibraryURL.path
-        guard let loaderHandle = dlopen(loaderPath, RTLD_NOW | RTLD_LOCAL) else {
-            throw VulkanLoaderEnvironmentError.libraryLoadFailed(path: loaderPath, reason: lastLoaderError("dlopen failed"))
-        }
-        guard let procAddr = dlsym(loaderHandle, "vkGetInstanceProcAddr") else {
-            throw VulkanLoaderEnvironmentError.libraryLoadFailed(
-                path: loaderPath,
-                reason: lastLoaderError("vkGetInstanceProcAddr not found")
-            )
-        }
-        volkInitializeCustom(unsafeBitCast(procAddr, to: PFN_vkGetInstanceProcAddr.self))
-
+        #if canImport(Darwin)
         // A loader linked into the process (Homebrew, the LunarG installer) would shadow the package's own.
         try probeActiveLoadedDylib()
-
         var info = Dl_info()
-        guard dladdr(procAddr, &info) != 0, let fname = info.dli_fname else {
+        guard dladdr(unsafeBitCast(procAddr, to: UnsafeRawPointer.self), &info) != 0, let fname = info.dli_fname else {
             throw VulkanLoaderEnvironmentError.libraryLoadFailed(path: loaderPath, reason: "dladdr failed to resolve the loader image")
         }
+        let activeLoaderPath = String(cString: fname)
+        #else
+        let activeLoaderPath = loaderPath
+        #endif
+
         let bundleIdentifier = if let identifier = bundle.bundleIdentifier {
             identifier
         } else {
             bundle.bundlePath
         }
+        let driverFiles: (icdJsonPath: String, libraryPath: String) = if let driver = sdkPaths.packagedDriver {
+            (try nativePath(driver.icdJsonURL), try nativePath(driver.libraryURL))
+        } else {
+            ("", "") // the system's GPU driver, found by the loader
+        }
         let diagnostics = VulkanEnvironmentDiagnostics(
-            sdkBasePath: sdkPaths.resourceURL.path,
-            icdJsonPath: sdkPaths.icdJsonURL.path,
-            libraryPath: sdkPaths.driverLibraryURL.path,
+            sdkBasePath: try nativePath(sdkPaths.resourceURL),
+            icdJsonPath: driverFiles.icdJsonPath,
+            libraryPath: driverFiles.libraryPath,
             explicitLayerPath: layerManifests,
-            activeLoadedDylibPath: String(cString: fname),
+            activeLoadedDylibPath: activeLoaderPath,
             isSystemLibraryContamination: false,
             vulkanVersion: vulkanApiVersionString(),
             volkVersion: volkHeaderVersionString(),
@@ -139,8 +141,7 @@ public enum VulkanEnvironmentManager {
             environmentVariablesSet: setVars
         )
         #else
-        // Windows and Linux: the Khronos loader comes with the GPU driver or the distribution, and volk loads it;
-        // there is no packaged runtime, ICD manifest or environment to configure.
+        // Platforms without a packaged runtime (Android): volk loads the system's loader.
         let initResult = volkInitialize()
         guard initResult == VK_SUCCESS else {
             throw VulkanLoaderEnvironmentError.libraryLoadFailed(
@@ -168,7 +169,125 @@ public enum VulkanEnvironmentManager {
         return diagnostics
     }
 
-    #if canImport(Darwin)
+    #if canImport(Darwin) || os(Windows) || os(Linux)
+    /// The separator of path lists in environment variables such as `VK_ADD_LAYER_PATH`.
+    private static var pathListSeparator: String {
+        #if os(Windows)
+        ";"
+        #else
+        ":"
+        #endif
+    }
+
+    /// The path of a file URL as the operating system writes it (backslashes on Windows), for the loader and the
+    /// library loading functions.
+    private static func nativePath(_ url: URL) throws -> String {
+        let path = url.withUnsafeFileSystemRepresentation { pointer in pointer.map { String(cString: $0) } }
+        guard let path else {
+            throw VulkanLoaderEnvironmentError.resourceNotFound(path: url.absoluteString)
+        }
+        return path
+    }
+
+    /// The environment variables that point the loader at the packaged files.
+    private static func loaderEnvironment(paths: VulkanSDKPaths, layerManifests: String) throws -> [(String, String)] {
+        var variables = [("VK_ADD_LAYER_PATH", layerManifests)]
+        #if canImport(Darwin)
+        variables.append(("VK_LAYER_PATH", layerManifests))
+        #endif
+        if let driver = paths.packagedDriver {
+            let icdJsonPath = try nativePath(driver.icdJsonURL)
+            variables += [("VK_DRIVER_FILES", icdJsonPath), ("VK_ICD_FILENAMES", icdJsonPath)]
+        }
+        #if canImport(Darwin)
+        let resourcePath = try nativePath(paths.resourceURL)
+        variables += [
+            ("DYLD_LIBRARY_PATH", resourcePath),
+            ("DYLD_FALLBACK_LIBRARY_PATH", resourcePath),
+            ("MVK_CONFIG_LOG_LEVEL", "1")
+        ]
+        #endif
+        return variables
+    }
+
+    private static func configureEnvironmentVariables(_ variables: [(String, String)]) throws -> [String: String] {
+        var setVars = [String: String]()
+        for (key, value) in variables {
+            guard let current = setEnvironmentVariableExtendingValue(key, value) else {
+                throw VulkanLoaderEnvironmentError.environmentVariableFailed(key: key, expectedValue: value)
+            }
+            setVars[key] = current
+        }
+        return setVars
+    }
+
+    /// Appends a value to a path-list environment variable unless it is there already; returns the new value, or
+    /// `nil` if the variable could not be set. On Windows it sets the process environment block, which the loader
+    /// reads (`GetEnvironmentVariable`).
+    private static func setEnvironmentVariableExtendingValue(_ key: String, _ value: String) -> String? {
+        let newValue: String
+        if let existing = environmentVariable(key), !existing.isEmpty {
+            if existing.split(separator: Character(pathListSeparator)).map(String.init).contains(value) {
+                return existing
+            }
+            newValue = existing + pathListSeparator + value
+        } else {
+            newValue = value
+        }
+        #if os(Windows)
+        let succeeded = key.withCString(encodedAs: UTF16.self) { name in
+            newValue.withCString(encodedAs: UTF16.self) { SetEnvironmentVariableW(name, $0) }
+        }
+        guard succeeded else { return nil }
+        #else
+        guard setenv(key, newValue, 1) == 0 else { return nil }
+        #endif
+        return environmentVariable(key)
+    }
+
+    private static func environmentVariable(_ key: String) -> String? {
+        #if os(Windows)
+        key.withCString(encodedAs: UTF16.self) { name in
+            let length = GetEnvironmentVariableW(name, nil, 0)
+            guard length > 0 else { return nil }
+            var buffer = [WCHAR](repeating: 0, count: Int(length))
+            guard GetEnvironmentVariableW(name, &buffer, length) == length - 1 else { return nil }
+            return String(decodingCString: buffer, as: UTF16.self)
+        }
+        #else
+        if let value = getenv(key) {
+            String(cString: value)
+        } else {
+            nil
+        }
+        #endif
+    }
+
+    /// Opens the loader library by path and returns its `vkGetInstanceProcAddr`.
+    private static func openLoader(at path: String) throws -> PFN_vkGetInstanceProcAddr {
+        #if os(Windows)
+        guard let module = path.withCString(encodedAs: UTF16.self, { LoadLibraryW($0) }) else {
+            throw VulkanLoaderEnvironmentError.libraryLoadFailed(path: path, reason: "LoadLibraryW failed (error \(GetLastError()))")
+        }
+        guard let procAddr = GetProcAddress(module, "vkGetInstanceProcAddr") else {
+            throw VulkanLoaderEnvironmentError.libraryLoadFailed(
+                path: path,
+                reason: "vkGetInstanceProcAddr not found (error \(GetLastError()))"
+            )
+        }
+        return unsafeBitCast(procAddr, to: PFN_vkGetInstanceProcAddr.self)
+        #else
+        guard let handle = dlopen(path, RTLD_NOW | RTLD_LOCAL) else {
+            throw VulkanLoaderEnvironmentError.libraryLoadFailed(path: path, reason: lastLoaderError("dlopen failed"))
+        }
+        guard let procAddr = dlsym(handle, "vkGetInstanceProcAddr") else {
+            throw VulkanLoaderEnvironmentError.libraryLoadFailed(path: path, reason: lastLoaderError("vkGetInstanceProcAddr not found"))
+        }
+        return unsafeBitCast(procAddr, to: PFN_vkGetInstanceProcAddr.self)
+        #endif
+    }
+
+    #if !os(Windows)
     private static func lastLoaderError(_ fallback: String) -> String {
         if let error = dlerror() {
             String(cString: error)
@@ -176,34 +295,10 @@ public enum VulkanEnvironmentManager {
             fallback
         }
     }
+    #endif
+    #endif
 
-    private static func configureEnvironmentVariables(
-        explicitLayerPath: String,
-        moltenVKIcdJsonPath: String,
-        dyldLibPath: String
-    ) throws -> [String: String] {
-        let envVars: [(String, String)] = [
-            ("VK_ADD_LAYER_PATH", explicitLayerPath),
-            ("VK_LAYER_PATH", explicitLayerPath),
-            ("VK_DRIVER_FILES", moltenVKIcdJsonPath),
-            ("VK_ICD_FILENAMES", moltenVKIcdJsonPath),
-            ("DYLD_LIBRARY_PATH", dyldLibPath),
-            ("DYLD_FALLBACK_LIBRARY_PATH", dyldLibPath),
-            ("MVK_CONFIG_LOG_LEVEL", "1")
-        ]
-
-        var setVars = [String: String]()
-        for (key, val) in envVars {
-            guard setenvExtendingValue(key, val) else {
-                throw VulkanLoaderEnvironmentError.environmentVariableFailed(key: key, expectedValue: val)
-            }
-            if let currentVal = getenv(key) {
-                setVars[key] = String(cString: currentVal)
-            }
-        }
-        return setVars
-    }
-
+    #if canImport(Darwin)
     private static func probeActiveLoadedDylib() throws {
         if let handle = dlopen(nil, RTLD_LAZY) {
             if let symbolPtr = dlsym(handle, "vkGetInstanceProcAddr") {
@@ -218,27 +313,6 @@ public enum VulkanEnvironmentManager {
             }
             dlclose(handle)
         }
-    }
-
-    @discardableResult
-    private static func setenvExtendingValue(_ key: String, _ value: String, override: Bool = true) -> Bool {
-        let envString: String
-        if let cEnvString = getenv(key) {
-            let existingString = String(cString: cEnvString)
-            let components = existingString.split(separator: ":").map(String.init)
-            if components.contains(value) {
-                return true
-            }
-            if !existingString.isEmpty {
-                envString = existingString + ":" + value
-            } else {
-                envString = value
-            }
-        } else {
-            envString = value
-        }
-        let result = setenv(key, envString, override ? 1 : 0)
-        return result == 0
     }
     #endif
 

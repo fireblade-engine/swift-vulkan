@@ -25,16 +25,19 @@ struct VulkanVersionTests {
     }
 
     @Test(
-        "The loader in use is the package's (macOS) and its API version matches the headers",
+        "The loader in use is the package's and its API version matches the headers",
         .enabled(if: VulkanDriverAvailability.isAvailable, "no Vulkan loader or driver on this machine")
     )
     func testVulkanRuntimeAPIVersion() throws {
         VulkanEnvironmentManager.reset()
         let diagnostics = try VulkanEnvironmentManager.setupLoaderEnvironment(layout: .host)
         #expect(!diagnostics.isSystemLibraryContamination)
-        #if os(macOS)
         let activePath = diagnostics.activeLoadedDylibPath
+        #if os(macOS)
         #expect(activePath.hasPrefix(VulkanResourceBundle.bundle.bundlePath), "\(activePath)")
+        #elseif os(Windows) || os(Linux)
+        let paths = try VulkanSDKPaths(layout: .host, bundle: VulkanResourceBundle.bundle, fileManager: .default)
+        #expect(URL(fileURLWithPath: activePath).standardizedFileURL == paths.loaderLibraryURL.standardizedFileURL, "\(activePath)")
         #endif
         let activeVersion = try #require(vulkanApiVersionString())
         let activeMajorMinor = activeVersion.split(separator: ".").prefix(2).joined(separator: ".")
@@ -43,10 +46,10 @@ struct VulkanVersionTests {
         #expect(activeMajorMinor == expectedMajorMinor, "Driver API version \(activeVersion) does not match expected \(expected)")
     }
 
-    #if os(macOS) // the packaged Vulkan runtime files
-    @Test("The MoltenVK driver and every layer manifest are for the SDK's API version")
+    #if os(macOS) || os(Windows) || os(Linux) // the packaged Vulkan runtime files
+    @Test("Every layer manifest, and the packaged driver on macOS, is for the SDK's API version")
     func testRuntimeManifestAPIVersions() throws {
-        let paths = try VulkanSDKPaths(layout: .macOS, bundle: VulkanResourceBundle.bundle, fileManager: .default)
+        let paths = try VulkanSDKPaths(layout: .host, bundle: VulkanResourceBundle.bundle, fileManager: .default)
         #expect(!paths.explicitLayerManifestURLs.isEmpty, "No layer manifests found")
         let expected = VulkanExpectedVersions.current.vulkanApiVersion
         for manifest in paths.explicitLayerManifestURLs {
@@ -54,8 +57,9 @@ struct VulkanVersionTests {
             let layer = try #require(json["layer"] as? [String: Any], "\(manifest.lastPathComponent)")
             #expect(layer["api_version"] as? String == expected, "\(manifest.lastPathComponent)")
         }
+        guard let driver = paths.packagedDriver else { return } // Windows, Linux: the system's GPU driver
         // MoltenVK states only the API major and minor version it implements (1.4.0).
-        let icd = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: paths.icdJsonURL)) as? [String: Any])
+        let icd = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: driver.icdJsonURL)) as? [String: Any])
         let driverVersion = try #require((icd["ICD"] as? [String: Any])?["api_version"] as? String)
         #expect(driverVersion.split(separator: ".").prefix(2) == expected.split(separator: ".").prefix(2), "\(driverVersion)")
     }

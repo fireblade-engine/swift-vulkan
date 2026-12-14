@@ -13,11 +13,11 @@ import Foundation
 @_exported import CMoltenVK
 #endif
 
-#if canImport(Darwin)
-/// Namespace providing access to the Vulkan runtime files of the package (Apple platforms only).
+#if canImport(Darwin) || os(Windows) || os(Linux)
+/// Namespace providing access to the Vulkan runtime files of the package.
 public enum VulkanResourceBundle {
-    /// The package's resource bundle: on macOS it holds the Vulkan loader, the MoltenVK driver, the validation layers
-    /// and their manifests, which the `VulkanRuntimeFiles` plugin copies from the CVolk archive.
+    /// The package's resource bundle: it holds the Vulkan loader, the layers and their manifests (on macOS also the
+    /// MoltenVK driver), which the `VulkanRuntimeFiles` plugin copies from the CVolk archive.
     public static var bundle: Bundle { Bundle.module }
 }
 #endif

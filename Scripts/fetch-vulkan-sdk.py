@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""Fetches the official LunarG Vulkan SDK libraries and headers for one platform.
+"""Fetches the official LunarG Vulkan SDK libraries, headers and runtime files for one platform.
 
 Usage: fetch-vulkan-sdk.py <mac|linux|windows> <sdk-version>
 
 Downloads the SDK named in LunarG's files.json, checks its SHA-256 against that index, and extracts the parts that hold
-libraries, headers and layer manifests into a per-version cache directory, whose path it prints:
+libraries, headers, the loader, the layers and their manifests into a per-version cache directory, whose path it prints:
   mac:     <cache>/macOS/lib, <cache>/macOS/include, <cache>/macOS/share   (universal libraries)
-  linux:   <cache>/x86_64/lib, <cache>/x86_64/include                       (x86_64 static libraries, libstdc++)
-  windows: <cache>/Lib, <cache>/Include                                    (x64 release libraries, DLL C runtime)
+  linux:   <cache>/x86_64/lib (with lib/VulkanLoader/lib, the loader), <cache>/x86_64/include,
+           <cache>/x86_64/share/vulkan/explicit_layer.d                     (x86_64 libraries, libstdc++)
+  windows: <cache>/Lib, <cache>/Include, <cache>/Bin (layers),
+           <cache>/Runtime (the loader, from LunarG's "Runtime zip")      (x64 release libraries, DLL C runtime)
 Installers are never run. Used by Scripts/package-sdk.sh; the mac and windows installers need the py7zr package,
 installed into a private virtual environment when missing.
 """
@@ -27,8 +29,12 @@ import zipfile
 
 INDEX_URL = "https://vulkan.lunarg.com/sdk/files.json"
 DOWNLOAD_URL = "https://sdk.lunarg.com/sdk/download/{version}/{platform}/{file_name}"
-PAYLOAD_MARKERS = {"mac": ("macOS/lib/", "macOS/include/", "macOS/share/"), "windows": ("Lib/", "Include/"), "linux": ()}
-LINUX_PARTS = ("x86_64/lib/", "x86_64/include/")
+PAYLOAD_MARKERS = {"mac": ("macOS/lib/", "macOS/include/", "macOS/share/"), "windows": ("Lib/", "Include/", "Bin/"), "linux": ()}
+LINUX_PARTS = ("x86_64/lib/", "x86_64/include/", "x86_64/share/vulkan/explicit_layer.d/")
+# The Windows SDK installer has no loader DLL; LunarG ships it in this zip (x64/vulkan-1.dll and its .pdb).
+WINDOWS_RUNTIME_PART = "x64/"
+# Marks a complete cache directory; a new name makes caches of an earlier layout be extracted again.
+COMPLETE_MARKER = ".complete-runtime"
 SEVEN_ZIP_SIGNATURE = b"7z\xbc\xaf\x27\x1c"
 # LunarG's servers refuse Python's default urllib client (HTTP 403).
 HEADERS = {"User-Agent": "fireblade-build/1.0"}
@@ -56,7 +62,8 @@ def ensure_py7zr(cache_root):
     sys.exit(subprocess.call([python, "-I", os.path.abspath(__file__)] + sys.argv[1:], env=env))
 
 
-def sdk_file(platform, version):
+def index_file(platform, version, name):
+    """The file name and SHA-256 of one entry of LunarG's index ("SDK", or "Runtime zip" on Windows)."""
     with open_url(INDEX_URL) as response:
         index = json.load(response)
     try:
@@ -64,9 +71,38 @@ def sdk_file(platform, version):
     except KeyError:
         sys.exit(f"LunarG has no {platform} SDK {version}")
     for entry in files:
-        if entry["name"] == "SDK":
+        if entry["name"] == name:
             return entry["file_name"], entry["sha"]
-    sys.exit(f"LunarG lists no SDK installer for {platform} {version}")
+    sys.exit(f"LunarG lists no {name} file for {platform} {version}")
+
+
+def download(platform, version, name, cache_root):
+    """Downloads one index entry into the cache unless a copy with the right SHA-256 is there; returns its path."""
+    file_name, expected_sha = index_file(platform, version, name)
+    path = os.path.join(cache_root, file_name)
+    if not os.path.exists(path) or hashlib.sha256(open(path, "rb").read()).hexdigest() != expected_sha:
+        print(f"Downloading {file_name}", file=sys.stderr)
+        with open_url(DOWNLOAD_URL.format(version=version, platform=platform, file_name=file_name)) as response, \
+                open(path, "wb") as handle:
+            while chunk := response.read(1 << 20):
+                handle.write(chunk)
+    actual_sha = hashlib.sha256(open(path, "rb").read()).hexdigest()
+    if actual_sha != expected_sha:
+        sys.exit(f"{file_name}: SHA-256 {actual_sha} does not match LunarG's {expected_sha}")
+    return path
+
+
+def extract_windows_runtime(path, target):
+    """Extracts the x64 loader files of LunarG's runtime zip (<name>/x64/...) into target/Runtime."""
+    runtime = os.path.join(target, "Runtime")
+    os.makedirs(runtime, exist_ok=True)
+    with zipfile.ZipFile(path) as archive:
+        names = [n for n in archive.namelist() if n.split("/", 1)[-1].startswith(WINDOWS_RUNTIME_PART) and not n.endswith("/")]
+        if not any(n.endswith("/vulkan-1.dll") for n in names):
+            sys.exit(f"No x64 vulkan-1.dll in {path}")
+        for name in names:
+            with archive.open(name) as source, open(os.path.join(runtime, os.path.basename(name)), "wb") as destination:
+                destination.write(source.read())
 
 
 def installer_bytes(platform, path):
@@ -113,34 +149,24 @@ def main():
     platform, version = sys.argv[1], sys.argv[2]
     cache_root = os.path.join(tempfile.gettempdir(), "fireblade-vulkan-sdk")
     target = os.path.join(cache_root, f"{platform}-{version}")
-    if os.path.exists(os.path.join(target, ".complete")):
+    if os.path.exists(os.path.join(target, COMPLETE_MARKER)):
         print(target)
         return
     os.makedirs(cache_root, exist_ok=True)
     if platform != "linux":
         ensure_py7zr(cache_root)
 
-    file_name, expected_sha = sdk_file(platform, version)
-    download = os.path.join(cache_root, file_name)
-    if not os.path.exists(download) or hashlib.sha256(open(download, "rb").read()).hexdigest() != expected_sha:
-        print(f"Downloading {file_name}", file=sys.stderr)
-        with open_url(DOWNLOAD_URL.format(version=version, platform=platform, file_name=file_name)) as response, \
-                open(download, "wb") as handle:
-            while chunk := response.read(1 << 20):
-                handle.write(chunk)
-    actual_sha = hashlib.sha256(open(download, "rb").read()).hexdigest()
-    if actual_sha != expected_sha:
-        sys.exit(f"{file_name}: SHA-256 {actual_sha} does not match LunarG's {expected_sha}")
+    installer = download(platform, version, "SDK", cache_root)
 
     if platform == "linux":
-        extract_linux(download, version, target)
-        open(os.path.join(target, ".complete"), "w").close()
+        extract_linux(installer, version, target)
+        open(os.path.join(target, COMPLETE_MARKER), "w").close()
         print(target)
         return
 
     import py7zr
     extracted = 0
-    for payload in payloads(installer_bytes(platform, download)):
+    for payload in payloads(installer_bytes(platform, installer)):
         try:
             with py7zr.SevenZipFile(io.BytesIO(payload)) as archive:
                 if any(name.startswith(PAYLOAD_MARKERS[platform]) for name in archive.getnames()):
@@ -150,8 +176,10 @@ def main():
         except py7zr.exceptions.Bad7zFile:
             continue
     if extracted == 0:
-        sys.exit(f"No library or header payload found in {file_name}")
-    open(os.path.join(target, ".complete"), "w").close()
+        sys.exit(f"No library or header payload found in {installer}")
+    if platform == "windows":
+        extract_windows_runtime(download(platform, version, "Runtime zip", cache_root), target)
+    open(os.path.join(target, COMPLETE_MARKER), "w").close()
     print(target)
 
 

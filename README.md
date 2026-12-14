@@ -2,7 +2,7 @@
 
 The [Vulkan SDK](https://vulkan.lunarg.com) pieces the [Fireblade](https://github.com/fireblade-engine) engine uses, as a Swift package with prebuilt static libraries:
 
-- **Vulkan:** the Vulkan headers and [volk](https://github.com/zeux/volk), plus the loader setup. On macOS the package also carries the Vulkan loader, the MoltenVK driver and the validation layers as resources, so no system-wide Vulkan installation takes part; on iOS and tvOS MoltenVK is linked statically. Windows and Linux use the loader the GPU driver or the distribution installs.
+- **Vulkan:** the Vulkan headers and [volk](https://github.com/zeux/volk), plus the loader setup. On macOS, Windows and Linux the package carries the Khronos loader and the same six layers (validation, API dump, screenshot, profiles, shader object, synchronization2) as resources, unchanged from LunarG's builds with their debug information, so no system-wide Vulkan SDK takes part and every platform validates the same way. macOS also gets the MoltenVK driver; Windows and Linux use the GPU driver the system installs. On iOS and tvOS MoltenVK is linked statically.
 - **Glslang:** [glslang](https://github.com/KhronosGroup/glslang) with the SPIRV-Tools optimizer, from the official LunarG SDK (macOS, Linux, Windows).
 - **SPIRVReflect:** [SPIRV-Reflect](https://github.com/KhronosGroup/SPIRV-Reflect), compiled from source.
 
