@@ -44,7 +44,36 @@ api="${version%.*}"
 printf '#define FRB_VULKAN_SDK_VERSION "%s"\n#define FRB_VULKAN_API_VERSION "%s"\n' "$version" "$api" \
   > "build/CVolk_$Family/include/vulkan_sdk_version.h"
 
-[ "$family" = apple ] || exit 0
+# --- Runtime files: the loader and the layers with their manifests go flat into CVolk_<Family>/runtime/; the
+# VulkanRuntimeFiles plugin turns them into resources, so every manifest names its library by file name. Every
+# family carries the same layers. Files are shipped as LunarG builds them, debug information included.
+layers=(khronos_validation api_dump screenshot khronos_profiles khronos_shader_object khronos_synchronization2)
+rt="build/CVolk_$Family/runtime"; mkdir -p "$rt"
+# Copies a manifest with its library_path reduced to the file name (./<name>); bare names would make the loader search
+# the system's library path instead of the manifest's folder.
+flat_manifest() { sed -E 's|("library_path": *")([^"]*/)?([^"/]+")|\1./\3|' "$1" > "$rt/$(basename "$1")"; }
+case "$family" in
+  linux)
+    cp "$(realpath "$lib/VulkanLoader/lib/libvulkan.so.1")" "$rt/libvulkan.so.1"
+    for layer in "${layers[@]}"; do
+      cp "$lib/libVkLayer_$layer.so" "$rt/"
+      flat_manifest "$sdk/x86_64/share/vulkan/explicit_layer.d/VkLayer_$layer.json"
+    done
+    local_prefix='"\./' ;;
+  windows)
+    # The loader comes from LunarG's runtime zip; the SDK installer has none.
+    cp "$sdk/Runtime/vulkan-1.dll" "$sdk/Runtime/vulkan-1.pdb" "$rt/"
+    for layer in "${layers[@]}"; do
+      cp "$sdk/Bin/VkLayer_$layer.dll" "$sdk/Bin/VkLayer_$layer.pdb" "$sdk/Bin/VkLayer_$layer.json" "$rt/"
+    done
+    # The SDK's manifests already name their DLL next to them (".\\VkLayer_<name>.dll").
+    local_prefix='"\.\\\\' ;;
+esac
+check_manifests() {
+  grep -h '"library_path"' "$rt"/*.json | grep -qv "$local_prefix" && { echo "error: a runtime manifest still points outside runtime/" >&2; exit 1; }
+  echo "packaged the SDK $version pieces for $family"
+}
+[ "$family" = apple ] || { check_manifests; exit 0; }
 
 # --- CMoltenVK_Apple: the static MoltenVK driver for iOS and tvOS (macOS loads the dynamic one through the loader) ---
 out=build/CMoltenVK_Apple; mkdir -p "$out/include"
@@ -63,15 +92,13 @@ tvos-arm64_arm64e arm64-apple-tvos
 tvos-arm64_x86_64-simulator arm64-apple-tvos-simulator
 SLICES
 
-# --- macOS runtime: loader, MoltenVK driver, validation layers and their manifests, flat (they become resources) ---
-rt="build/CVolk_Apple/runtime"; mkdir -p "$rt"
+# --- macOS runtime: the loader, the MoltenVK driver with its manifest and the layers, thinned to arm64 ---
 xcrun lipo "$(realpath "$lib/libvulkan.1.dylib")" -thin arm64 -output "$rt/libvulkan.1.dylib"
 xcrun lipo "$lib/libMoltenVK.dylib" -thin arm64 -output "$rt/libMoltenVK.dylib"
-flat_manifest() { sed -E 's|("library_path": *")[^"]*/([^"/]+")|\1./\2|' "$1" > "$rt/$(basename "$1")"; }
 flat_manifest "$root/share/vulkan/icd.d/MoltenVK_icd.json"
-for layer in khronos_validation api_dump screenshot khronos_profiles khronos_shader_object khronos_synchronization2; do
+for layer in "${layers[@]}"; do
   xcrun lipo "$lib/libVkLayer_$layer.dylib" -thin arm64 -output "$rt/libVkLayer_$layer.dylib"
   flat_manifest "$root/share/vulkan/explicit_layer.d/VkLayer_$layer.json"
 done
-grep -h '"library_path"' "$rt"/*.json | grep -qv '"\./' && { echo "error: a runtime manifest still points outside runtime/" >&2; exit 1; }
-echo "packaged the SDK $version pieces for $family"
+local_prefix='"\./'
+check_manifests
