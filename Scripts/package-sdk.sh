@@ -18,7 +18,7 @@ glslang_libs=(glslang MachineIndependent OSDependent GenericCodeGen SPIRV glslan
 out="build/CGlslang_$Family"; mkdir -p "$out/include"
 cp -R csrc/CGlslang/include/. "$out/include/"
 cp -R "$inc/glslang" "$out/include/glslang"
-# Public/ wins where both folders have a header (ResourceLimits.h), as in upstream's install layout.
+# Public/ wins where both folders have a header (ResourceLimits.h), as in the engine's earlier glslang bundle.
 cp "$inc/glslang/Include/"*.h "$out/include/"
 cp "$inc/glslang/Public/"*.h "$out/include/"
 # The flattened Public header reaches the Include headers through "../Include/", which only resolves on a
