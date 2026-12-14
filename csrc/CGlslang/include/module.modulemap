@@ -1,0 +1,4 @@
+module CGlslang [system] {
+    header "CGlslang.h"
+    export *
+}
