@@ -8,44 +8,55 @@
 
 import Foundation
 
-/// Names the Vulkan runtime files the loader setup needs on each platform.
-///
-/// On macOS the files are resources of the package, flat in one folder (`VulkanResourceBundle`); elsewhere the
-/// platform's own loader, which the GPU driver installs, is the only file.
+/// Names the Vulkan runtime files the package carries on each platform, flat in its resource folder
+/// (`VulkanResourceBundle`): the Khronos loader and the layers (every `VkLayer_*.json`) on every desktop platform, and
+/// on macOS also the MoltenVK driver, which no system installs there.
 public struct VulkanSDKLayout: Sendable, Equatable {
-    /// The driver's ICD manifest, relative to the resource folder (macOS: `MoltenVK_icd.json`).
-    public let icdJsonRelativePath: String
-    /// The driver library, relative to the resource folder (macOS: `libMoltenVK.dylib`).
-    public let driverLibraryRelativePath: String
-    /// The Vulkan loader: relative to the resource folder on macOS, a library name the system resolves elsewhere.
+    /// A driver the package carries itself, given to the loader instead of the system's drivers.
+    public struct PackagedDriver: Sendable, Equatable {
+        /// The driver's ICD manifest, relative to the resource folder (macOS: `MoltenVK_icd.json`).
+        public let icdJsonRelativePath: String
+        /// The driver library, relative to the resource folder (macOS: `libMoltenVK.dylib`).
+        public let libraryRelativePath: String
+
+        /// Initializes a packaged driver.
+        /// - Parameters:
+        ///   - icdJsonRelativePath: The driver's ICD manifest, relative to the resource folder.
+        ///   - libraryRelativePath: The driver library, relative to the resource folder.
+        public init(icdJsonRelativePath: String, libraryRelativePath: String) {
+            self.icdJsonRelativePath = icdJsonRelativePath
+            self.libraryRelativePath = libraryRelativePath
+        }
+    }
+
+    /// The Vulkan loader library, relative to the resource folder.
     public let loaderLibraryPath: String
+    /// The packaged driver, or `nil` where the loader finds the GPU driver the system installs (Windows, Linux).
+    public let packagedDriver: PackagedDriver?
 
     /// Initializes a custom layout.
     /// - Parameters:
-    ///   - icdJsonRelativePath: The driver's ICD manifest, relative to the resource folder.
-    ///   - driverLibraryRelativePath: The driver library, relative to the resource folder.
-    ///   - loaderLibraryPath: The Vulkan loader library.
-    public init(icdJsonRelativePath: String, driverLibraryRelativePath: String, loaderLibraryPath: String) {
-        self.icdJsonRelativePath = icdJsonRelativePath
-        self.driverLibraryRelativePath = driverLibraryRelativePath
+    ///   - loaderLibraryPath: The Vulkan loader library, relative to the resource folder.
+    ///   - packagedDriver: The packaged driver, or `nil` to use the system's drivers.
+    public init(loaderLibraryPath: String, packagedDriver: PackagedDriver?) {
         self.loaderLibraryPath = loaderLibraryPath
+        self.packagedDriver = packagedDriver
     }
 }
 
 extension VulkanSDKLayout {
     #if os(macOS)
-    /// The runtime files the package carries on macOS. Every `VkLayer_*.json` next to them is a validation layer.
+    /// The runtime files the package carries on macOS: the loader, the layers and the MoltenVK driver.
     public static let macOS = Self(
-        icdJsonRelativePath: "MoltenVK_icd.json",
-        driverLibraryRelativePath: "libMoltenVK.dylib",
-        loaderLibraryPath: "libvulkan.1.dylib"
+        loaderLibraryPath: "libvulkan.1.dylib",
+        packagedDriver: PackagedDriver(icdJsonRelativePath: "MoltenVK_icd.json", libraryRelativePath: "libMoltenVK.dylib")
     )
     #elseif os(Windows)
-    /// Windows carries no Vulkan runtime: volk loads the Khronos loader that the GPU driver installs.
-    public static let windows = Self(icdJsonRelativePath: "", driverLibraryRelativePath: "", loaderLibraryPath: "vulkan-1.dll")
+    /// The runtime files the package carries on Windows: LunarG's loader and the layers; the GPU driver is the system's.
+    public static let windows = Self(loaderLibraryPath: "vulkan-1.dll", packagedDriver: nil)
     #elseif os(Linux)
-    /// Linux carries no Vulkan runtime: volk loads the system's Khronos loader (the distribution's Vulkan package).
-    public static let linux = Self(icdJsonRelativePath: "", driverLibraryRelativePath: "", loaderLibraryPath: "libvulkan.so.1")
+    /// The runtime files the package carries on Linux: LunarG's loader and the layers; the GPU driver is the system's.
+    public static let linux = Self(loaderLibraryPath: "libvulkan.so.1", packagedDriver: nil)
     #endif
 
     #if os(macOS) || os(Windows) || os(Linux)
