@@ -29,7 +29,6 @@ struct VulkanVersionTests {
         .enabled(if: VulkanDriverAvailability.isAvailable, "no Vulkan loader or driver on this machine")
     )
     func testVulkanRuntimeAPIVersion() throws {
-        VulkanEnvironmentManager.reset()
         let diagnostics = try VulkanEnvironmentManager.setupLoaderEnvironment(layout: .host)
         #expect(!diagnostics.isSystemLibraryContamination)
         let activePath = diagnostics.activeLoadedDylibPath
