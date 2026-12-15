@@ -17,11 +17,19 @@ import WinSDK
 /// Points the loader at the packaged layers (`VK_ADD_LAYER_PATH`; on macOS also the packaged driver with
 /// `VK_DRIVER_FILES` and `DYLD_LIBRARY_PATH`), opens the packaged loader library by path on every desktop platform,
 /// and on macOS detects a system loader shadowing it.
+///
+/// Thread safety: every member may be called from any thread. One lock guards the state, so setup runs at most once
+/// at a time and concurrent callers get the same diagnostics.
 public enum VulkanEnvironmentManager {
-    /// Indicates whether the Vulkan loader environment has been successfully configured.
-    nonisolated(unsafe) public private(set) static var isConfigured: Bool = false
-    /// The active diagnostics snapshot captured during environment setup, or `nil` if not configured.
-    nonisolated(unsafe) public private(set) static var activeDiagnostics: VulkanEnvironmentDiagnostics?
+    /// Guards ``current``. Code that holds it must read and write ``current`` directly, never through the
+    /// public accessors, which take the lock too.
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var current: VulkanEnvironmentDiagnostics?
+
+    /// Indicates whether the Vulkan loader environment has been successfully configured. Thread-safe.
+    public static var isConfigured: Bool { lock.withLock { current != nil } }
+    /// The active diagnostics snapshot captured during environment setup, or `nil` if not configured. Thread-safe.
+    public static var activeDiagnostics: VulkanEnvironmentDiagnostics? { lock.withLock { current } }
 
     /// Asserts that the Vulkan environment has been configured prior to invoking dependent operations.
     /// - Parameters:
@@ -72,13 +80,15 @@ public enum VulkanEnvironmentManager {
         return try perform(diagnostics.activeLoadedDylibPath)
     }
 
-    /// Resets the Vulkan environment configuration and diagnostics state.
+    /// Resets the Vulkan environment configuration and diagnostics state. Thread-safe, but the loader stays open and
+    /// the environment variables stay set; the next ``setupLoaderEnvironment(layout:)`` sets them up once more, so do
+    /// not call this while other threads use Vulkan.
     public static func reset() {
-        activeDiagnostics = nil
-        isConfigured = false
+        lock.withLock { current = nil }
     }
 
-    /// Prepares the Vulkan loader once per process and binds volk to it.
+    /// Prepares the Vulkan loader once per process and binds volk to it. Thread-safe: concurrent callers wait for the
+    /// first one and get the same diagnostics.
     ///
     /// The package carries the Khronos loader and the layers on every desktop platform, so no system-wide Vulkan SDK
     /// takes part and every platform validates with the same layer versions. The loader is pointed at the packaged
@@ -92,7 +102,12 @@ public enum VulkanEnvironmentManager {
     ///   headers or the driver do not match the SDK version the package was built from.
     @discardableResult
     public static func setupLoaderEnvironment(layout: VulkanSDKLayout) throws -> VulkanEnvironmentDiagnostics {
-        if let existing = activeDiagnostics {
+        try lock.withLock { try setUpLocked(layout: layout) }
+    }
+
+    /// The body of ``setupLoaderEnvironment(layout:)``; the caller holds ``lock``.
+    private static func setUpLocked(layout: VulkanSDKLayout) throws -> VulkanEnvironmentDiagnostics {
+        if let existing = current {
             return existing
         }
 
@@ -164,8 +179,7 @@ public enum VulkanEnvironmentManager {
         #endif
 
         try verifyImplementationIntegrity(diagnostics: diagnostics)
-        self.activeDiagnostics = diagnostics
-        self.isConfigured = true
+        current = diagnostics
         return diagnostics
     }
 
