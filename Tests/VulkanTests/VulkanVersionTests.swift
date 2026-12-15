@@ -3,7 +3,7 @@
 // Fireblade Engine
 //
 // Copyright © 2018-2026 Fireblade Team. All rights reserved.
-// Licensed under GNU General Public License v3.0. See LICENSE file for details.
+// Licensed under the MIT License. See LICENSE file for details.
 
 import Foundation
 import Testing

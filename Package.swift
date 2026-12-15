@@ -37,7 +37,7 @@ let moltenVKLinkage: [LinkerSetting] = [
 
 let package = Package(
     name: "swift-vulkan",
-    platforms: platforms,
+    platforms: platforms.isEmpty ? nil : platforms, // SwiftPM rejects an empty list
     products: [
         .library(name: "Vulkan", targets: ["Vulkan"]),
         .library(name: "Glslang", targets: ["Glslang"]),
