@@ -1,5 +1,58 @@
 {
-  "repository": "https://github.com/KhronosGroup/Vulkan-Headers",
-  "tag": "vulkan-sdk-1.4.363.0",
-  "versioning": "regex:^vulkan-sdk-(?<major>[0-9]+)[.](?<minor>[0-9]+)[.](?<patch>[0-9]+)[.](?<build>[0-9]+)$"
+  "upstreams": [
+    {
+      "repository": "https://github.com/KhronosGroup/Vulkan-Headers",
+      "tag": "vulkan-sdk-1.4.363.0",
+      "versioning": "regex:^vulkan-sdk-(?<major>[0-9]+)[.](?<minor>[0-9]+)[.](?<patch>[0-9]+)[.](?<build>[0-9]+)$"
+    },
+    {
+      "repository": "https://github.com/zeux/volk",
+      "tag": "vulkan-sdk-1.4.363.0",
+      "versioning": "regex:^vulkan-sdk-(?<major>[0-9]+)[.](?<minor>[0-9]+)[.](?<patch>[0-9]+)[.](?<build>[0-9]+)$"
+    },
+    {
+      "repository": "https://github.com/KhronosGroup/SPIRV-Reflect",
+      "tag": "vulkan-sdk-1.4.363.0",
+      "versioning": "regex:^vulkan-sdk-(?<major>[0-9]+)[.](?<minor>[0-9]+)[.](?<patch>[0-9]+)[.](?<build>[0-9]+)$"
+    },
+    {
+      "repository": "https://github.com/KhronosGroup/Vulkan-Loader",
+      "tag": "vulkan-sdk-1.4.363.0",
+      "versioning": "regex:^vulkan-sdk-(?<major>[0-9]+)[.](?<minor>[0-9]+)[.](?<patch>[0-9]+)[.](?<build>[0-9]+)$"
+    },
+    {
+      "repository": "https://github.com/KhronosGroup/Vulkan-ValidationLayers",
+      "tag": "vulkan-sdk-1.4.363.0",
+      "versioning": "regex:^vulkan-sdk-(?<major>[0-9]+)[.](?<minor>[0-9]+)[.](?<patch>[0-9]+)[.](?<build>[0-9]+)$"
+    },
+    {
+      "repository": "https://github.com/KhronosGroup/Vulkan-ExtensionLayer",
+      "tag": "vulkan-sdk-1.4.363.0",
+      "versioning": "regex:^vulkan-sdk-(?<major>[0-9]+)[.](?<minor>[0-9]+)[.](?<patch>[0-9]+)[.](?<build>[0-9]+)$"
+    },
+    {
+      "repository": "https://github.com/KhronosGroup/Vulkan-Profiles",
+      "tag": "vulkan-sdk-1.4.363.0",
+      "versioning": "regex:^vulkan-sdk-(?<major>[0-9]+)[.](?<minor>[0-9]+)[.](?<patch>[0-9]+)[.](?<build>[0-9]+)$"
+    },
+    {
+      "repository": "https://github.com/LunarG/VulkanTools",
+      "tag": "vulkan-sdk-1.4.363.0",
+      "versioning": "regex:^vulkan-sdk-(?<major>[0-9]+)[.](?<minor>[0-9]+)[.](?<patch>[0-9]+)[.](?<build>[0-9]+)$"
+    },
+    {
+      "repository": "https://github.com/KhronosGroup/glslang",
+      "tag": "vulkan-sdk-1.4.363.0",
+      "versioning": "regex:^vulkan-sdk-(?<major>[0-9]+)[.](?<minor>[0-9]+)[.](?<patch>[0-9]+)[.](?<build>[0-9]+)$"
+    },
+    {
+      "repository": "https://github.com/KhronosGroup/SPIRV-Tools",
+      "tag": "vulkan-sdk-1.4.363.0",
+      "versioning": "regex:^vulkan-sdk-(?<major>[0-9]+)[.](?<minor>[0-9]+)[.](?<patch>[0-9]+)[.](?<build>[0-9]+)$"
+    },
+    {
+      "repository": "https://github.com/KhronosGroup/MoltenVK",
+      "tag": "v1.4.2"
+    }
+  ]
 }
