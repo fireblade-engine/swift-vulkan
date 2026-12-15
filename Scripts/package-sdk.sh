@@ -11,7 +11,11 @@ python=$(command -v python3 || command -v python)
 case "$family" in
   apple) Family=Apple; sdk=$("$python" Scripts/fetch-vulkan-sdk.py mac "$version"); root="$sdk/macOS"; lib="$root/lib"; inc="$root/include" ;;
   linux) Family=Linux; sdk=$("$python" Scripts/fetch-vulkan-sdk.py linux "$version"); lib="$sdk/x86_64/lib"; inc="$sdk/x86_64/include" ;;
-  windows) Family=Windows; sdk=$("$python" Scripts/fetch-vulkan-sdk.py windows "$version"); lib="$sdk/Lib"; inc="$sdk/Include" ;;
+  windows) Family=Windows
+    # LunarG publishes the loader's runtime zip only for SDKs in which the loader changed: ask for the Vulkan-Loader pin's version.
+    loader=$(jq -r '.upstreams[] | select(.repository == "https://github.com/KhronosGroup/Vulkan-Loader") | .tag' upstream.json | tr -d '\r')
+    [ -n "$loader" ] || { echo "error: Vulkan-Loader has no tag in upstream.json" >&2; exit 1; }
+    sdk=$("$python" Scripts/fetch-vulkan-sdk.py windows "$version" "${loader#vulkan-sdk-}"); lib="$sdk/Lib"; inc="$sdk/Include" ;;
   *) echo "unknown family '$family'" >&2; exit 1 ;;
 esac
 
@@ -63,7 +67,7 @@ case "$family" in
     done
     local_prefix='"\./' ;;
   windows)
-    # The loader comes from LunarG's runtime zip; the SDK installer has none.
+    # The loader comes from LunarG's runtime zip of the loader's version; the SDK installer has none.
     cp "$sdk/Runtime/vulkan-1.dll" "$sdk/Runtime/vulkan-1.pdb" "$rt/"
     for layer in "${layers[@]}"; do
       cp "$sdk/Bin/VkLayer_$layer.dll" "$sdk/Bin/VkLayer_$layer.pdb" "$sdk/Bin/VkLayer_$layer.json" "$rt/"
