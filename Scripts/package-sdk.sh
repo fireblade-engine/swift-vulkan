@@ -1,15 +1,21 @@
 #!/usr/bin/env bash
 # Packages the official LunarG SDK pieces of one platform family into build/ (see Scripts/compile.sh). The SDK
-# version is the pinned tag's; Scripts/fetch-vulkan-sdk.py downloads and checks it against LunarG's index.
+# version is Scripts/sdk-version.sh's; Scripts/fetch-vulkan-sdk.py downloads and checks it against LunarG's index.
+# On Apple the MoltenVK driver (static libraries, headers, dylib, ICD manifest) is not the SDK's: it comes from
+# MoltenVK-all.tar of the MoltenVK release pinned in upstream.json.
 #   usage: package-sdk.sh apple|linux|windows
 set -euo pipefail
 family="${1:?usage: package-sdk.sh apple|linux|windows}"
-tag=$(jq -r .tag upstream.json); version="${tag#vulkan-sdk-}"
+version=$(bash "$(dirname "$0")/sdk-version.sh")
 python=$(command -v python3 || command -v python)
 case "$family" in
   apple) Family=Apple; sdk=$("$python" Scripts/fetch-vulkan-sdk.py mac "$version"); root="$sdk/macOS"; lib="$root/lib"; inc="$root/include" ;;
   linux) Family=Linux; sdk=$("$python" Scripts/fetch-vulkan-sdk.py linux "$version"); lib="$sdk/x86_64/lib"; inc="$sdk/x86_64/include" ;;
-  windows) Family=Windows; sdk=$("$python" Scripts/fetch-vulkan-sdk.py windows "$version"); lib="$sdk/Lib"; inc="$sdk/Include" ;;
+  windows) Family=Windows
+    # LunarG publishes the loader's runtime zip only for SDKs in which the loader changed: ask for the Vulkan-Loader pin's version.
+    loader=$(jq -r '.upstreams[] | select(.repository == "https://github.com/KhronosGroup/Vulkan-Loader") | .tag' upstream.json | tr -d '\r')
+    [ -n "$loader" ] || { echo "error: Vulkan-Loader has no tag in upstream.json" >&2; exit 1; }
+    sdk=$("$python" Scripts/fetch-vulkan-sdk.py windows "$version" "${loader#vulkan-sdk-}"); lib="$sdk/Lib"; inc="$sdk/Include" ;;
   *) echo "unknown family '$family'" >&2; exit 1 ;;
 esac
 
@@ -61,7 +67,7 @@ case "$family" in
     done
     local_prefix='"\./' ;;
   windows)
-    # The loader comes from LunarG's runtime zip; the SDK installer has none.
+    # The loader comes from LunarG's runtime zip of the loader's version; the SDK installer has none.
     cp "$sdk/Runtime/vulkan-1.dll" "$sdk/Runtime/vulkan-1.pdb" "$rt/"
     for layer in "${layers[@]}"; do
       cp "$sdk/Bin/VkLayer_$layer.dll" "$sdk/Bin/VkLayer_$layer.pdb" "$sdk/Bin/VkLayer_$layer.json" "$rt/"
@@ -75,11 +81,20 @@ check_manifests() {
 }
 [ "$family" = apple ] || { check_manifests; exit 0; }
 
+# --- MoltenVK's own release: the SDK's MoltenVK builds differ from it ---
+mvk_tag=$(jq -r '.upstreams[] | select(.repository | endswith("/MoltenVK")) | .tag' upstream.json | tr -d '\r')
+mvk=".upstream/MoltenVK-$mvk_tag"
+if [ ! -d "$mvk" ]; then
+  rm -rf "$mvk" && mkdir -p "$mvk"
+  curl -fsSL -o ".upstream/MoltenVK-all-$mvk_tag.tar" "https://github.com/KhronosGroup/MoltenVK/releases/download/$mvk_tag/MoltenVK-all.tar"
+  tar -xf ".upstream/MoltenVK-all-$mvk_tag.tar" -C "$mvk" --strip-components=2 MoltenVK/MoltenVK/static MoltenVK/MoltenVK/include/MoltenVK MoltenVK/MoltenVK/dynamic/dylib/macOS
+fi
+
 # --- CMoltenVK_Apple: the static MoltenVK driver for iOS and tvOS (macOS loads the dynamic one through the loader) ---
 out=build/CMoltenVK_Apple; mkdir -p "$out/include"
 cp -R csrc/CMoltenVK/include/. "$out/include/"
-cp -R "$inc/MoltenVK" "$out/include/MoltenVK"
-xc="$lib/MoltenVK.xcframework"
+cp -R "$mvk/include/MoltenVK" "$out/include/MoltenVK"
+xc="$mvk/static/MoltenVK.xcframework"
 while read -r slice triple; do
   mkdir -p "$out/$triple"
   xcrun lipo "$xc/$slice/libMoltenVK.a" -thin arm64 -output "$out/$triple/libCMoltenVK.a" 2>/dev/null \
@@ -94,8 +109,8 @@ SLICES
 
 # --- macOS runtime: the loader, the MoltenVK driver with its manifest and the layers, thinned to arm64 ---
 xcrun lipo "$(realpath "$lib/libvulkan.1.dylib")" -thin arm64 -output "$rt/libvulkan.1.dylib"
-xcrun lipo "$lib/libMoltenVK.dylib" -thin arm64 -output "$rt/libMoltenVK.dylib"
-flat_manifest "$root/share/vulkan/icd.d/MoltenVK_icd.json"
+xcrun lipo "$mvk/dynamic/dylib/macOS/libMoltenVK.dylib" -thin arm64 -output "$rt/libMoltenVK.dylib"
+flat_manifest "$mvk/dynamic/dylib/macOS/MoltenVK_icd.json"
 for layer in "${layers[@]}"; do
   xcrun lipo "$lib/libVkLayer_$layer.dylib" -thin arm64 -output "$rt/libVkLayer_$layer.dylib"
   flat_manifest "$root/share/vulkan/explicit_layer.d/VkLayer_$layer.json"

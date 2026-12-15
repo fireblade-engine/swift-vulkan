@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Fetches the official LunarG Vulkan SDK libraries, headers and runtime files for one platform.
 
-Usage: fetch-vulkan-sdk.py <mac|linux|windows> <sdk-version>
+Usage: fetch-vulkan-sdk.py mac|linux <sdk-version>
+       fetch-vulkan-sdk.py windows <sdk-version> <loader-version>
 
 Downloads the SDK named in LunarG's files.json, checks its SHA-256 against that index, and extracts the parts that hold
 libraries, headers, the loader, the layers and their manifests into a per-version cache directory, whose path it prints:
@@ -9,7 +10,9 @@ libraries, headers, the loader, the layers and their manifests into a per-versio
   linux:   <cache>/x86_64/lib (with lib/VulkanLoader/lib, the loader), <cache>/x86_64/include,
            <cache>/x86_64/share/vulkan/explicit_layer.d                     (x86_64 libraries, libstdc++)
   windows: <cache>/Lib, <cache>/Include, <cache>/Bin (layers),
-           <cache>/Runtime (the loader, from LunarG's "Runtime zip")      (x64 release libraries, DLL C runtime)
+           <cache>/Runtime (the loader, from LunarG's "Runtime zip" of <loader-version>, the version of the
+           Vulkan-Loader pin: LunarG publishes that zip only for SDKs in which the loader changed)
+                                                                           (x64 release libraries, DLL C runtime)
 Installers are never run. Used by Scripts/package-sdk.sh; the mac and windows installers need the py7zr package,
 installed into a private virtual environment when missing.
 """
@@ -144,11 +147,12 @@ def extract_linux(path, version, target):
 
 
 def main():
-    if len(sys.argv) != 3 or sys.argv[1] not in PAYLOAD_MARKERS:
+    if len(sys.argv) < 3 or sys.argv[1] not in PAYLOAD_MARKERS or len(sys.argv) != (4 if sys.argv[1] == "windows" else 3):
         sys.exit(__doc__)
     platform, version = sys.argv[1], sys.argv[2]
+    loader_version = sys.argv[3] if platform == "windows" else version
     cache_root = os.path.join(tempfile.gettempdir(), "fireblade-vulkan-sdk")
-    target = os.path.join(cache_root, f"{platform}-{version}")
+    target = os.path.join(cache_root, f"{platform}-{version}-{loader_version}")
     if os.path.exists(os.path.join(target, COMPLETE_MARKER)):
         print(target)
         return
@@ -178,7 +182,7 @@ def main():
     if extracted == 0:
         sys.exit(f"No library or header payload found in {installer}")
     if platform == "windows":
-        extract_windows_runtime(download(platform, version, "Runtime zip", cache_root), target)
+        extract_windows_runtime(download(platform, loader_version, "Runtime zip", cache_root), target)
     open(os.path.join(target, COMPLETE_MARKER), "w").close()
     print(target)
 
