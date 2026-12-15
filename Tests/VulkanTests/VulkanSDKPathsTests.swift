@@ -67,6 +67,19 @@ struct VulkanSDKPathsTests {
         #expect(diagnostics.activeLoadedDylibPath.hasSuffix(paths.loaderLibraryURL.lastPathComponent))
     }
 
+    @Test("Concurrent setup calls all get the same loader")
+    func testConcurrentSetupAgrees() {
+        let lock = NSLock()
+        nonisolated(unsafe) var results = [String]()
+        DispatchQueue.concurrentPerform(iterations: 32) { _ in
+            let path = try? VulkanEnvironmentManager.setupLoaderEnvironment(layout: .host).activeLoadedDylibPath
+            lock.withLock { results.append(path ?? "") }
+        }
+        #expect(results.count == 32)
+        #expect(Set(results).count == 1)
+        #expect(results.first?.isEmpty == false)
+    }
+
     @Test(
         "The packaged loader lists the packaged layers, without a GPU driver",
         .enabled(
