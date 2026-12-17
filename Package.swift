@@ -23,17 +23,22 @@ let vulkanDefines: [CSetting] = [
     .define("VK_USE_PLATFORM_WIN32_KHR", .when(platforms: [.windows]))
 ]
 
-// The static MoltenVK driver (iOS, tvOS) needs Apple's graphics frameworks and libc++.
+// The static MoltenVK driver needs Apple's graphics frameworks and libc++. On macOS it is only linked in when the code
+// calls it (VulkanLoader off); a manifest condition cannot say "trait off", so its frameworks are declared always.
 let moltenVKLinkage: [LinkerSetting] = [
-    .linkedFramework("CoreGraphics", .when(platforms: [.iOS, .tvOS])),
-    .linkedFramework("Foundation", .when(platforms: [.iOS, .tvOS])),
-    .linkedFramework("IOKit", .when(platforms: [.iOS])),
-    .linkedFramework("IOSurface", .when(platforms: [.iOS, .tvOS])),
-    .linkedFramework("Metal", .when(platforms: [.iOS, .tvOS])),
-    .linkedFramework("QuartzCore", .when(platforms: [.iOS, .tvOS])),
+    .linkedFramework("CoreGraphics", .when(platforms: [.macOS, .iOS, .tvOS])),
+    .linkedFramework("Foundation", .when(platforms: [.macOS, .iOS, .tvOS])),
+    .linkedFramework("IOKit", .when(platforms: [.macOS, .iOS])),
+    .linkedFramework("IOSurface", .when(platforms: [.macOS, .iOS, .tvOS])),
+    .linkedFramework("Metal", .when(platforms: [.macOS, .iOS, .tvOS])),
+    .linkedFramework("QuartzCore", .when(platforms: [.macOS, .iOS, .tvOS])),
+    .linkedFramework("AppKit", .when(platforms: [.macOS])),
     .linkedFramework("UIKit", .when(platforms: [.iOS, .tvOS])),
-    .linkedLibrary("c++", .when(platforms: [.iOS, .tvOS]))
+    .linkedLibrary("c++", .when(platforms: [.macOS, .iOS, .tvOS]))
 ]
+
+/// Compiled into the targets that depend on the VulkanLoader trait.
+let loaderDefines: [SwiftSetting] = [.define("VULKAN_LOADER", .when(traits: ["VulkanLoader"]))]
 
 let package = Package(
     name: "swift-vulkan",
@@ -43,16 +48,30 @@ let package = Package(
         .library(name: "Glslang", targets: ["Glslang"]),
         .library(name: "SPIRVReflect", targets: ["SPIRVReflect"])
     ],
+    traits: [
+        // On: the Khronos loader and the validation layers ship as resources, MoltenVK is the loader's driver on macOS.
+        // Off: macOS, iOS and tvOS link MoltenVK statically and no loader or layer ships; elsewhere the system loader.
+        .trait(name: "VulkanLoader", description: "Reach Vulkan through the bundled loader, with validation layers."),
+        .default(enabledTraits: ["VulkanLoader"])
+    ],
     targets: binaries + [
         // Copies one file; the VulkanRuntimeFiles plugin runs it, so no platform copy command is needed.
         .executableTarget(name: "VulkanRuntimeCopy"),
         .plugin(name: "VulkanRuntimeFiles", capability: .buildTool(), dependencies: ["VulkanRuntimeCopy"]),
+        // Holds the loader, layers and (macOS) driver as resources; Vulkan depends on it only with the VulkanLoader trait.
+        .target(
+            name: "VulkanLoaderRuntime",
+            dependencies: artifacts("CVolk", nil),
+            plugins: ["VulkanRuntimeFiles"]
+        ),
         .target(
             name: "Vulkan",
-            dependencies: artifacts("CVolk", nil) + artifacts("CMoltenVK", .when(platforms: [.iOS, .tvOS])),
+            dependencies: artifacts("CVolk", nil)
+                + artifacts("CMoltenVK", .when(platforms: [.macOS, .iOS, .tvOS]))
+                + [.target(name: "VulkanLoaderRuntime", condition: .when(traits: ["VulkanLoader"]))],
             cSettings: vulkanDefines,
-            linkerSettings: moltenVKLinkage,
-            plugins: ["VulkanRuntimeFiles"]
+            swiftSettings: loaderDefines,
+            linkerSettings: moltenVKLinkage
         ),
         .target(
             name: "Glslang",
@@ -63,7 +82,7 @@ let package = Package(
             ]
         ),
         .target(name: "SPIRVReflect", dependencies: artifacts("CSPIRVReflect", nil)),
-        .testTarget(name: "VulkanTests", dependencies: ["Vulkan"], cSettings: vulkanDefines),
+        .testTarget(name: "VulkanTests", dependencies: ["Vulkan"], cSettings: vulkanDefines, swiftSettings: loaderDefines),
         .testTarget(name: "GlslangTests", dependencies: ["Glslang"]),
         .testTarget(name: "SPIRVReflectTests", dependencies: ["SPIRVReflect"])
     ]

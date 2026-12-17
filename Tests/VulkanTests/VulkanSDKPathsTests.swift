@@ -1,3 +1,5 @@
+#if VULKAN_LOADER
+
 import Foundation
 import Testing
 @testable import Vulkan
@@ -100,3 +102,5 @@ struct VulkanSDKPathsTests {
     }
 }
 #endif
+
+#endif // VULKAN_LOADER

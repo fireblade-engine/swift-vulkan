@@ -5,6 +5,8 @@
 // Copyright © 2018-2026 Fireblade Team. All rights reserved.
 // Licensed under the MIT License. See LICENSE file for details.
 
+#if VULKAN_LOADER
+
 import Foundation
 import Testing
 @testable import Vulkan
@@ -79,3 +81,5 @@ struct VulkanVersionTests {
         }
     }
 }
+
+#endif // VULKAN_LOADER

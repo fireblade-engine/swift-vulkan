@@ -1,3 +1,5 @@
+#if VULKAN_LOADER
+
 import Foundation
 import Testing
 @testable import Vulkan
@@ -33,3 +35,5 @@ func testInstanceWithValidationLayer() throws {
     volkLoadInstance(created)
     vkDestroyInstance(created, nil)
 }
+
+#endif // VULKAN_LOADER

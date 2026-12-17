@@ -6,6 +6,8 @@
 // Licensed under the MIT License. See LICENSE file for details.
 //
 
+#if VULKAN_LOADER
+
 import Foundation
 #if os(Windows)
 import WinSDK
@@ -357,3 +359,5 @@ public enum VulkanEnvironmentManager {
         }
     }
 }
+
+#endif // VULKAN_LOADER

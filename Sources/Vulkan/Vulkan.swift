@@ -9,16 +9,19 @@
 import Foundation
 @_exported import CVolk
 
-#if canImport(CMoltenVK)
+// On macOS the static MoltenVK is only linked, not imported: its Vulkan headers differ from the SDK's in CVolk.
+#if canImport(CMoltenVK) && !os(macOS)
 @_exported import CMoltenVK
 #endif
 
-#if canImport(Darwin) || os(Windows) || os(Linux)
-/// Namespace providing access to the Vulkan runtime files of the package.
+#if VULKAN_LOADER && (canImport(Darwin) || os(Windows) || os(Linux))
+import VulkanLoaderRuntime
+
+/// Namespace providing access to the Vulkan runtime files of the package (trait `VulkanLoader` only).
 public enum VulkanResourceBundle {
     /// The package's resource bundle: it holds the Vulkan loader, the layers and their manifests (on macOS also the
     /// MoltenVK driver), which the `VulkanRuntimeFiles` plugin copies from the CVolk archive.
-    public static var bundle: Bundle { Bundle.module }
+    public static var bundle: Bundle { VulkanLoaderRuntime.bundle }
 }
 #endif
 
