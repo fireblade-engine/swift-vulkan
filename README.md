@@ -39,6 +39,17 @@ let package = Package(
 > [!IMPORTANT]
 > Depend on a release, not on `main`: the prebuilt libraries are attached to releases only.
 
+### Traits
+
+The package has one trait, `VulkanLoader`, on by default.
+
+- **On:** the loader and the layers ship as resources (on macOS with MoltenVK as the loader's driver), and `VulkanEnvironmentManager` sets them up, as described above.
+- **Off:** no loader and no layer ship. macOS, iOS, and tvOS link MoltenVK statically and call it directly: `volkInitializeMoltenVK()` starts volk from MoltenVK's own entry point (`moltenVKGetInstanceProcAddr()`), so no loader is opened and no layer is enumerated. Windows and Linux use the system's loader through `volkInitialize()`, without the packaged layers. `VulkanEnvironmentManager`, `VulkanSDKLayout`, `VulkanSDKPaths`, and `VulkanResourceBundle` exist only with the trait.
+
+```swift
+.package(url: "https://github.com/fireblade-engine/swift-vulkan.git", from: "1.4.0", traits: [])  // trait off
+```
+
 ---
 
 ## Quickstart
