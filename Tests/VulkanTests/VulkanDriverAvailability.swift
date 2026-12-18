@@ -1,3 +1,5 @@
+#if VULKAN_LOADER
+
 import Vulkan
 
 /// Whether tests that create a Vulkan instance can run here: the packaged loader must find a GPU driver. macOS always
@@ -26,3 +28,5 @@ enum VulkanDriverAvailability {
         #endif
     }()
 }
+
+#endif // VULKAN_LOADER

@@ -6,6 +6,8 @@
 // Licensed under the MIT License. See LICENSE file for details.
 //
 
+#if VULKAN_LOADER
+
 import Foundation
 
 /// Names the Vulkan runtime files the package carries on each platform, flat in its resource folder
@@ -72,3 +74,5 @@ extension VulkanSDKLayout {
     }
     #endif
 }
+
+#endif // VULKAN_LOADER

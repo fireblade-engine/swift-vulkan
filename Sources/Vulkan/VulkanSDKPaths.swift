@@ -6,6 +6,8 @@
 // Licensed under the MIT License. See LICENSE file for details.
 //
 
+#if VULKAN_LOADER
+
 import Foundation
 
 #if canImport(Darwin) || os(Windows) || os(Linux)
@@ -69,3 +71,5 @@ public struct VulkanSDKPaths: Sendable, Equatable {
     }
 }
 #endif
+
+#endif // VULKAN_LOADER

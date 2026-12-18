@@ -107,6 +107,21 @@ tvos-arm64_arm64e arm64-apple-tvos
 tvos-arm64_x86_64-simulator arm64-apple-tvos-simulator
 SLICES
 
+# volk defines the vk* function pointers under the very names of MoltenVK's Vulkan commands, so both cannot be linked
+# into one program. Make MoltenVK's vk[A-Z]* commands local; its vk_icd* entry points (the code reaches the driver
+# through those) and mvk* functions stay global.
+keep=$(mktemp)
+for mvklib in "$out"/*/libCMoltenVK.a; do
+  tmp=$(mktemp -d)
+  abs=$(cd "$(dirname "$mvklib")" && pwd)/libCMoltenVK.a
+  (cd "$tmp" && ar x "$abs" && for o in *.o; do
+    nm -gU "$o" | awk '{print $3}' | grep -v '^_vk[A-Z]' > "$keep"
+    nmedit -s "$keep" "$o" -o "$o.new" && mv "$o.new" "$o"
+  done && rm "$abs" && ar rcs "$abs" ./*.o)
+  rm -rf "$tmp"
+done
+rm -f "$keep"
+
 # --- macOS runtime: the loader, the MoltenVK driver with its manifest and the layers, thinned to arm64 ---
 xcrun lipo "$(realpath "$lib/libvulkan.1.dylib")" -thin arm64 -output "$rt/libvulkan.1.dylib"
 xcrun lipo "$mvk/dynamic/dylib/macOS/libMoltenVK.dylib" -thin arm64 -output "$rt/libMoltenVK.dylib"

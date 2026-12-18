@@ -5,6 +5,8 @@
 // Copyright © 2018-2025 Fireblade Team. All rights reserved.
 // Licensed under the MIT License. See LICENSE file for details.
 
+#if VULKAN_LOADER
+
 import Foundation
 import Testing
 @testable import Vulkan
@@ -108,3 +110,5 @@ func testVulkanInstanceAndPipeline() throws {
     vkDestroyDevice(dev, nil)
     vkDestroyInstance(actualInstance, nil)
 }
+
+#endif // VULKAN_LOADER
