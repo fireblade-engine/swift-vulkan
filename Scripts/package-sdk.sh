@@ -130,5 +130,9 @@ for layer in "${layers[@]}"; do
   xcrun lipo "$lib/libVkLayer_$layer.dylib" -thin arm64 -output "$rt/libVkLayer_$layer.dylib"
   flat_manifest "$root/share/vulkan/explicit_layer.d/VkLayer_$layer.json"
 done
+# Ad-hoc, linker-signed: LunarG's real signature makes SwiftBuild's resource copy warn "not stripping binary because it
+# is signed" on every release build (and a consumer treating warnings as errors fails it), while a linker-signed file is
+# stripped and re-signed. arm64 needs a signature to load at all, so the files are signed, not left bare; apps sign them again.
+for dylib in "$rt"/*.dylib; do xcrun codesign --force --sign - -o linker-signed "$dylib"; done
 local_prefix='"\./'
 check_manifests
