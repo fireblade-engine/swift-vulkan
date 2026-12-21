@@ -73,7 +73,7 @@ The Vulkan API is documented in the [Vulkan specification](https://registry.khro
 
 Versions follow the Vulkan SDK: A.B.(C × 1000 + D × 100 + revision) for SDK A.B.C.D, so SDK 1.4.363.0 releases as 1.4.363000 and a re-spin 1.4.363.1 as 1.4.363100. Each release names every pinned upstream tag.
 
-`upstream.json` lists every upstream repo whose code ends up in the package: ten repos tagged `vulkan-sdk-A.B.C.D` that update together in one pull request, and MoltenVK with its own release tag and its own pull request. The SDK version is the highest `vulkan-sdk` tag in the list; `Scripts/check-pins.sh` checks the other pins against LunarG's manifest of that SDK, so a partial update stays red until the last repo is tagged. A MoltenVK-only bump is the next revision of the same SDK version.
+`upstream.json` pins what the package is built from: the LunarG SDK version (one entry, `https://vulkan.lunarg.com/sdk`) and MoltenVK with its own release tag. The build reads the tag of every SDK repo (Vulkan-Headers, volk, SPIRV-Reflect, Vulkan-Loader and the rest) from LunarG's manifest of that SDK version for the platform it builds, `https://vulkan.lunarg.com/sdk/config/<version>/<mac|linux|windows>/config.json`, so a re-spin's own tags apply and the repos cannot drift apart. Renovate watches LunarG's list of SDK versions, which names a version only once the SDK has shipped, and proposes the SDK version as one pull request. A MoltenVK-only bump is the next revision of the same SDK version.
 
 ---
 

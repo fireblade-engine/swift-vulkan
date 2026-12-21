@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
-# Checks out the sources pinned in upstream.json into .upstream/src/<repo> (shallow): the Vulkan headers, volk and
-# SPIRV-Reflect, each at its own vulkan-sdk-A.B.C.D tag.
+# Checks out the sources of the pinned SDK into .upstream/src/<repo> (shallow): the Vulkan headers, volk and
+# SPIRV-Reflect, each at the tag LunarG's manifest names for it (Scripts/sdk-manifest.sh).
+#   usage: fetch-upstream.sh apple|linux|windows
 set -euo pipefail
+family="${1:?usage: fetch-upstream.sh apple|linux|windows}"
+source "$(dirname "$0")/sdk-manifest.sh"
+sdk_manifest_load "$family"
 rm -rf .upstream/src && mkdir -p .upstream/src
-# Full URLs, not "/<name>": Git Bash rewrites jq arguments that start with "/" into Windows paths.
 for repository in https://github.com/KhronosGroup/Vulkan-Headers https://github.com/zeux/volk https://github.com/KhronosGroup/SPIRV-Reflect; do
-  tag=$(jq -r --arg r "$repository" '.upstreams[] | select(.repository == $r) | .tag' upstream.json | tr -d '\r')
-  [ -n "$tag" ] || { echo "error: $repository has no tag in upstream.json" >&2; exit 1; }
+  tag=$(sdk_repo_tag "$repository")
   dir=".upstream/src/$(basename "$repository")"
   mkdir -p "$dir"
   git -C "$dir" init -q
