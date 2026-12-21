@@ -7,7 +7,13 @@
 set -euo pipefail
 family="${1:?usage: package-sdk.sh apple|linux|windows}"
 version=$(bash "$(dirname "$0")/sdk-version.sh")
-python=$(command -v python3 || command -v python)
+# The first candidate that runs as Python 3: on Windows `python3` is usually the Microsoft Store's installer alias,
+# which exists on the PATH but only prints a hint.
+python=
+for candidate in python3 python; do
+  "$candidate" -c 'import sys; sys.exit(sys.version_info[0] != 3)' >/dev/null 2>&1 && { python=$candidate; break; }
+done
+[ -n "$python" ] || { echo "error: no working Python 3 (tried python3, python)" >&2; exit 1; }
 case "$family" in
   apple) Family=Apple; sdk=$("$python" Scripts/fetch-vulkan-sdk.py mac "$version"); root="$sdk/macOS"; lib="$root/lib"; inc="$root/include" ;;
   linux) Family=Linux; sdk=$("$python" Scripts/fetch-vulkan-sdk.py linux "$version"); lib="$sdk/x86_64/lib"; inc="$sdk/x86_64/include" ;;
