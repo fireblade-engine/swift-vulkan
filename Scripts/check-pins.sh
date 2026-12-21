@@ -6,7 +6,7 @@
 set -euo pipefail
 platform="${1:?usage: check-pins.sh mac|linux|windows}"
 version=$(bash "$(dirname "$0")/sdk-version.sh")
-manifest=$(curl -fsSL "https://vulkan.lunarg.com/sdk/config/$version/$platform/config.json")
+manifest=$(curl -fsSL --retry 3 --retry-all-errors "https://vulkan.lunarg.com/sdk/config/$version/$platform/config.json")
 # A.B.C.D as one integer (each part < 1000), for comparing.
 number() { local a b c d; IFS=. read -r a b c d <<<"$1"; echo $((((a * 1000 + b) * 1000 + c) * 1000 + d)); }
 failed=0

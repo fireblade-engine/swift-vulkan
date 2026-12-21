@@ -14,10 +14,11 @@ libraries, headers, the loader, the layers and their manifests into a per-versio
            Vulkan-Loader pin: LunarG publishes that zip only for SDKs in which the loader changed)
                                                                            (x64 release libraries, DLL C runtime)
 Installers are never run. Used by Scripts/package-sdk.sh; the mac and windows installers need the py7zr package,
-installed into a private virtual environment when missing.
+installed into a private virtual environment when missing. Transient network errors are retried a few times.
 """
 
 import hashlib
+import http.client
 import io
 import json
 import os
@@ -26,6 +27,8 @@ import tarfile
 import subprocess
 import sys
 import tempfile
+import time
+import urllib.error
 import urllib.request
 import venv
 import zipfile
@@ -43,8 +46,27 @@ SEVEN_ZIP_SIGNATURE = b"7z\xbc\xaf\x27\x1c"
 HEADERS = {"User-Agent": "fireblade-build/1.0"}
 
 
+ATTEMPTS = 4
+
+
+def retrying(action):
+    """Runs action() and returns its result, trying again with a growing pause after a transient network error.
+
+    Transient: no connection, a timeout, a connection cut mid-transfer, HTTP 429 or 5xx. Anything else (404, ...) fails
+    at once."""
+    for attempt in range(1, ATTEMPTS + 1):
+        try:
+            return action()
+        except (urllib.error.HTTPError, urllib.error.URLError, OSError, http.client.HTTPException) as error:
+            transient = error.code == 429 or error.code >= 500 if isinstance(error, urllib.error.HTTPError) else True
+            if not transient or attempt == ATTEMPTS:
+                raise
+            print(f"{error}; retrying ({attempt}/{ATTEMPTS - 1})", file=sys.stderr)
+            time.sleep(2 ** attempt)
+
+
 def open_url(url):
-    return urllib.request.urlopen(urllib.request.Request(url, headers=HEADERS))
+    return retrying(lambda: urllib.request.urlopen(urllib.request.Request(url, headers=HEADERS), timeout=60))
 
 
 def ensure_py7zr(cache_root):
@@ -65,7 +87,7 @@ def ensure_py7zr(cache_root):
     check = [python, "-I", "-c", "from py7zr import Bad7zFile, SevenZipFile"]
     if not os.path.exists(python) or subprocess.call(check, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) != 0:
         venv.create(env_dir, with_pip=True, clear=True)
-        subprocess.check_call([python, "-m", "pip", "install", "--quiet", "py7zr"])
+        subprocess.check_call([python, "-m", "pip", "install", "--quiet", "--retries", "5", "py7zr"])
     env = dict(os.environ, FRB_VULKAN_SDK_VENV="1")
     sys.exit(subprocess.call([python, "-I", os.path.abspath(__file__)] + sys.argv[1:], env=env))
 
@@ -90,10 +112,14 @@ def download(platform, version, name, cache_root):
     path = os.path.join(cache_root, file_name)
     if not os.path.exists(path) or hashlib.sha256(open(path, "rb").read()).hexdigest() != expected_sha:
         print(f"Downloading {file_name}", file=sys.stderr)
-        with open_url(DOWNLOAD_URL.format(version=version, platform=platform, file_name=file_name)) as response, \
-                open(path, "wb") as handle:
-            while chunk := response.read(1 << 20):
-                handle.write(chunk)
+        url = DOWNLOAD_URL.format(version=version, platform=platform, file_name=file_name)
+
+        def copy():  # opens the file anew, so a retry after a cut connection restarts the download cleanly
+            with open_url(url) as response, open(path, "wb") as handle:
+                while chunk := response.read(1 << 20):
+                    handle.write(chunk)
+
+        retrying(copy)
     actual_sha = hashlib.sha256(open(path, "rb").read()).hexdigest()
     if actual_sha != expected_sha:
         sys.exit(f"{file_name}: SHA-256 {actual_sha} does not match LunarG's {expected_sha}")

@@ -92,7 +92,7 @@ mvk_tag=$(jq -r '.upstreams[] | select(.repository | endswith("/MoltenVK")) | .t
 mvk=".upstream/MoltenVK-$mvk_tag"
 if [ ! -d "$mvk" ]; then
   rm -rf "$mvk" && mkdir -p "$mvk"
-  curl -fsSL -o ".upstream/MoltenVK-all-$mvk_tag.tar" "https://github.com/KhronosGroup/MoltenVK/releases/download/$mvk_tag/MoltenVK-all.tar"
+  curl -fsSL --retry 3 --retry-all-errors -o ".upstream/MoltenVK-all-$mvk_tag.tar" "https://github.com/KhronosGroup/MoltenVK/releases/download/$mvk_tag/MoltenVK-all.tar"
   tar -xf ".upstream/MoltenVK-all-$mvk_tag.tar" -C "$mvk" --strip-components=2 MoltenVK/MoltenVK/static MoltenVK/MoltenVK/include/MoltenVK MoltenVK/MoltenVK/dynamic/dylib/macOS
 fi
 
