@@ -8,10 +8,8 @@
 #   usage: compile.sh apple|linux|windows
 set -euo pipefail
 family="${1:?usage: compile.sh apple|linux|windows}"
-# First, before any download: the pins must match the SDK's own manifest (see Scripts/check-pins.sh).
-bash Scripts/check-pins.sh "$([ "$family" = apple ] && echo mac || echo "$family")"
 rm -rf build
-bash Scripts/fetch-upstream.sh
+bash Scripts/fetch-upstream.sh "$family"
 BUILD_ENV=Scripts/volk.env bash Scripts/compile-sources.sh "$family"
 BUILD_ENV=Scripts/spirv-reflect.env bash Scripts/compile-sources.sh "$family"
 bash Scripts/package-sdk.sh "$family"
