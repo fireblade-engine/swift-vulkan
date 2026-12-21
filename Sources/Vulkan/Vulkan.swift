@@ -9,8 +9,7 @@
 import Foundation
 @_exported import CVolk
 
-// On macOS the static MoltenVK is only linked, not imported: its Vulkan headers differ from the SDK's in CVolk.
-#if canImport(CMoltenVK) && !os(macOS)
+#if canImport(CMoltenVK)
 @_exported import CMoltenVK
 #endif
 

@@ -15,14 +15,6 @@ func artifacts(_ module: String, _ condition: TargetDependencyCondition?) -> [Ta
     binaries.filter { $0.name.hasPrefix("\(module)_") }.map { .target(name: $0.name, condition: condition) }
 }
 
-let vulkanDefines: [CSetting] = [
-    .define("VK_NO_PROTOTYPES"),
-    .define("VK_USE_PLATFORM_METAL_EXT", .when(platforms: [.macOS, .iOS, .tvOS])),
-    .define("VK_USE_PLATFORM_MACOS_MVK", .when(platforms: [.macOS])),
-    .define("VK_USE_PLATFORM_IOS_MVK", .when(platforms: [.iOS, .tvOS])),
-    .define("VK_USE_PLATFORM_WIN32_KHR", .when(platforms: [.windows]))
-]
-
 // The static MoltenVK driver needs Apple's graphics frameworks and libc++. On macOS it is only linked in when the code
 // calls it (VulkanLoader off); a manifest condition cannot say "trait off", so its frameworks are declared always.
 let moltenVKLinkage: [LinkerSetting] = [
@@ -69,7 +61,6 @@ let package = Package(
             dependencies: artifacts("CVolk", nil)
                 + artifacts("CMoltenVK", .when(platforms: [.macOS, .iOS, .tvOS]))
                 + [.target(name: "VulkanLoaderRuntime", condition: .when(traits: ["VulkanLoader"]))],
-            cSettings: vulkanDefines,
             swiftSettings: loaderDefines,
             linkerSettings: moltenVKLinkage
         ),
@@ -82,7 +73,7 @@ let package = Package(
             ]
         ),
         .target(name: "SPIRVReflect", dependencies: artifacts("CSPIRVReflect", nil)),
-        .testTarget(name: "VulkanTests", dependencies: ["Vulkan"], cSettings: vulkanDefines, swiftSettings: loaderDefines),
+        .testTarget(name: "VulkanTests", dependencies: ["Vulkan"], swiftSettings: loaderDefines),
         .testTarget(name: "GlslangTests", dependencies: ["Glslang"]),
         .testTarget(name: "SPIRVReflectTests", dependencies: ["SPIRVReflect"])
     ]

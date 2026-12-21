@@ -1,4 +1,5 @@
 module CMoltenVK [system] {
+    use CVolk
     header "CMoltenVK.h"
     export *
 }
