@@ -48,9 +48,13 @@ def open_url(url):
 
 
 def ensure_py7zr(cache_root):
-    """Re-runs this script in a private virtual environment with py7zr when the current Python lacks it."""
+    """Re-runs this script in a private virtual environment with py7zr when the current Python lacks it.
+
+    The environment lives in the temp folder, whose cleanup may delete some of its files: one that cannot import py7zr
+    is built again. The check imports the names the script uses, since `import py7zr` alone also succeeds on a py7zr
+    folder left without its sources (an empty namespace package)."""
     try:
-        import py7zr  # noqa: F401
+        from py7zr import Bad7zFile, SevenZipFile  # noqa: F401
         return
     except ImportError:
         pass
@@ -58,8 +62,9 @@ def ensure_py7zr(cache_root):
         sys.exit("py7zr is missing even in the private virtual environment")
     env_dir = os.path.join(cache_root, "venv")
     python = os.path.join(env_dir, "Scripts" if os.name == "nt" else "bin", "python.exe" if os.name == "nt" else "python3")
-    if not os.path.exists(python):
-        venv.create(env_dir, with_pip=True)
+    check = [python, "-I", "-c", "from py7zr import Bad7zFile, SevenZipFile"]
+    if not os.path.exists(python) or subprocess.call(check, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) != 0:
+        venv.create(env_dir, with_pip=True, clear=True)
         subprocess.check_call([python, "-m", "pip", "install", "--quiet", "py7zr"])
     env = dict(os.environ, FRB_VULKAN_SDK_VENV="1")
     sys.exit(subprocess.call([python, "-I", os.path.abspath(__file__)] + sys.argv[1:], env=env))
@@ -177,7 +182,7 @@ def main():
                     archive.reset()
                     archive.extractall(path=target)
                     extracted += 1
-        except py7zr.exceptions.Bad7zFile:
+        except py7zr.Bad7zFile:
             continue
     if extracted == 0:
         sys.exit(f"No library or header payload found in {installer}")
