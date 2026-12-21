@@ -66,7 +66,8 @@ def retrying(action):
 
 
 def open_url(url):
-    return retrying(lambda: urllib.request.urlopen(urllib.request.Request(url, headers=HEADERS), timeout=60))
+    """Opens url with a timeout; no retry of its own, callers wrap the whole network operation in retrying()."""
+    return urllib.request.urlopen(urllib.request.Request(url, headers=HEADERS), timeout=60)
 
 
 def ensure_py7zr(cache_root):
@@ -94,8 +95,11 @@ def ensure_py7zr(cache_root):
 
 def index_file(platform, version, name):
     """The file name and SHA-256 of one entry of LunarG's index ("SDK", or "Runtime zip" on Windows)."""
-    with open_url(INDEX_URL) as response:
-        index = json.load(response)
+    def read_index():
+        with open_url(INDEX_URL) as response:
+            return json.load(response)
+
+    index = retrying(read_index)
     try:
         files = index[platform][version]["files"]
     except KeyError:
