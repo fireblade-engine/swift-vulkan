@@ -39,6 +39,9 @@ let package = Package(
 > [!IMPORTANT]
 > Depend on a release, not on `main`: the prebuilt libraries are attached to releases only.
 
+> [!NOTE]
+> The Apple binaries are arm64 only (Apple silicon Macs, arm64 simulators, and devices); there is no x86_64 slice. With `xcodebuild` or Xcode, build arm64 only: set `ARCHS=arm64`, or `EXCLUDED_ARCHS=x86_64` for the simulator and macOS, or pick an arm64 destination. Otherwise dependency scanning fails with `Unable to resolve module dependency: 'CVolk'`. `swift build` on Apple silicon is unaffected.
+
 ### Traits
 
 The package has one trait, `VulkanLoader`, on by default.
