@@ -10,6 +10,11 @@ for repository in https://github.com/KhronosGroup/Vulkan-Headers https://github.
   dir=".upstream/src/$(basename "$repository")"
   mkdir -p "$dir"
   git -C "$dir" init -q
-  git -C "$dir" fetch -q --depth 1 "$repository" "refs/tags/$tag"
+  # git has no retry of its own: try up to 3 times against transient network errors.
+  for attempt in 1 2 3; do
+    git -C "$dir" fetch -q --depth 1 "$repository" "refs/tags/$tag" && break
+    [ "$attempt" -lt 3 ] || exit 1
+    sleep $((attempt * 5))
+  done
   git -C "$dir" checkout -q FETCH_HEAD
 done
