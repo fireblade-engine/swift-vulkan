@@ -22,7 +22,7 @@
     },
     {
       "repository": "https://github.com/KhronosGroup/Vulkan-ValidationLayers",
-      "tag": "vulkan-sdk-1.4.363.1",
+      "tag": "vulkan-sdk-1.4.370.0",
       "versioning": "regex:^vulkan-sdk-(?<major>[0-9]+)[.](?<minor>[0-9]+)[.](?<patch>[0-9]+)[.](?<build>[0-9]+)$"
     },
     {
@@ -37,7 +37,7 @@
     },
     {
       "repository": "https://github.com/LunarG/VulkanTools",
-      "tag": "vulkan-sdk-1.4.363.0",
+      "tag": "vulkan-sdk-1.4.370.0",
       "versioning": "regex:^vulkan-sdk-(?<major>[0-9]+)[.](?<minor>[0-9]+)[.](?<patch>[0-9]+)[.](?<build>[0-9]+)$"
     },
     {
