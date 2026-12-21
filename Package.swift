@@ -2,11 +2,32 @@
 import PackageDescription
 
 // BEGIN BINARIES (written by the shared-actions manifest writer; empty on main, filled at release tags)
+#if os(macOS)
+let binaries: [Target] = [
+    .binaryTarget(name: "CGlslang_Apple", url: "https://github.com/fireblade-engine/swift-vulkan/releases/download/1.4.370001/CGlslang_Apple.artifactbundle.zip", checksum: "c0881dd5debc0b198672cc8ed7c0899e1bfb56a7a3780d292d4b5231343ab04f"),
+    .binaryTarget(name: "CMoltenVK_Apple", url: "https://github.com/fireblade-engine/swift-vulkan/releases/download/1.4.370001/CMoltenVK_Apple.artifactbundle.zip", checksum: "4c6c9a1cd236cf26f34550d6297a5325e3268cfa33a2e43626535bdc4e187543"),
+    .binaryTarget(name: "CSPIRVReflect_Apple", url: "https://github.com/fireblade-engine/swift-vulkan/releases/download/1.4.370001/CSPIRVReflect_Apple.artifactbundle.zip", checksum: "912bc5c774abe06b9aa20d971af7eb8bffb41b429db796f2e544ca6fd512d091"),
+    .binaryTarget(name: "CVolk_Apple", url: "https://github.com/fireblade-engine/swift-vulkan/releases/download/1.4.370001/CVolk_Apple.artifactbundle.zip", checksum: "5c5cbcd295f629ff7d56739980c0f88b8ea7ae9bfdcb9d9c5ddd34a9e79ce020"),
+]
+#elseif os(Linux)
+let binaries: [Target] = [
+    .binaryTarget(name: "CGlslang_Linux", url: "https://github.com/fireblade-engine/swift-vulkan/releases/download/1.4.370001/CGlslang_Linux.artifactbundle.zip", checksum: "ddfe922eb5335b936356dd9d244209cc7f5075d78095c42bc669e17111b999b8"),
+    .binaryTarget(name: "CSPIRVReflect_Linux", url: "https://github.com/fireblade-engine/swift-vulkan/releases/download/1.4.370001/CSPIRVReflect_Linux.artifactbundle.zip", checksum: "64bbf27ef67f63049dafc2718856d54061a5cd2e18d290210b116035f1a16025"),
+    .binaryTarget(name: "CVolk_Linux", url: "https://github.com/fireblade-engine/swift-vulkan/releases/download/1.4.370001/CVolk_Linux.artifactbundle.zip", checksum: "e650b69f89362f664eef0bbbaa4897b29cb3b02e2c5fa7f49a873600a61a5986"),
+]
+#elseif os(Windows)
+let binaries: [Target] = [
+    .binaryTarget(name: "CGlslang_Windows", url: "https://github.com/fireblade-engine/swift-vulkan/releases/download/1.4.370001/CGlslang_Windows.artifactbundle.zip", checksum: "3854ae3b0b9f28acd531eb760ed650cd8112d047b5e46e2384cb7ac78c547f2d"),
+    .binaryTarget(name: "CSPIRVReflect_Windows", url: "https://github.com/fireblade-engine/swift-vulkan/releases/download/1.4.370001/CSPIRVReflect_Windows.artifactbundle.zip", checksum: "eefde1c4072cd740cdddd93d55c74255a56b4adca4d4307a5f9b5bbb903214f8"),
+    .binaryTarget(name: "CVolk_Windows", url: "https://github.com/fireblade-engine/swift-vulkan/releases/download/1.4.370001/CVolk_Windows.artifactbundle.zip", checksum: "a3cf3de6feb96f560d9207506544909923bbb88cd476b2c59e8aadd1a22f4897"),
+]
+#else
 let binaries: [Target] = []
+#endif
 // END BINARIES
 
 // BEGIN PLATFORMS (written by the shared-actions manifest writer from its platforms.json; empty on main)
-let platforms: [SupportedPlatform] = []
+let platforms: [SupportedPlatform] = [.macOS("15.0"), .iOS("18.0"), .tvOS("26.0"), .visionOS("26.0")]
 // END PLATFORMS
 
 /// The binary targets of one module (`CVolk_Apple`, `CVolk_Linux`, ...) the host's binaries block declares.
