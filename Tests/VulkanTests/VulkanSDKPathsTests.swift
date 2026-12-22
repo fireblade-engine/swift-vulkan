@@ -69,6 +69,16 @@ struct VulkanSDKPathsTests {
         #expect(diagnostics.activeLoadedDylibPath.hasSuffix(paths.loaderLibraryURL.lastPathComponent))
     }
 
+    @Test("Setting the same paths again keeps a path-list variable unchanged; only missing paths are appended")
+    func testRepeatedSetupAddsPathsOnce() {
+        let key = "FRB_TEST_PATH_LIST"
+        let list = { (paths: [String]) in paths.joined(separator: VulkanEnvironmentManager.pathListSeparator) }
+        let extend = VulkanEnvironmentManager.setEnvironmentVariableExtendingValue
+        #expect(extend(key, list(["a", "b"])) == list(["a", "b"]))
+        #expect(extend(key, list(["a", "b"])) == list(["a", "b"]))
+        #expect(extend(key, list(["b", "c"])) == list(["a", "b", "c"]))
+    }
+
     @Test("Concurrent setup calls all get the same loader")
     func testConcurrentSetupAgrees() {
         let lock = NSLock()
