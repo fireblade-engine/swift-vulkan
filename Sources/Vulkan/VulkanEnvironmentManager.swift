@@ -187,7 +187,7 @@ public enum VulkanEnvironmentManager {
 
     #if canImport(Darwin) || os(Windows) || os(Linux)
     /// The separator of path lists in environment variables such as `VK_ADD_LAYER_PATH`.
-    private static var pathListSeparator: String {
+    static var pathListSeparator: String {
         #if os(Windows)
         ";"
         #else
@@ -237,16 +237,17 @@ public enum VulkanEnvironmentManager {
         return setVars
     }
 
-    /// Appends a value to a path-list environment variable unless it is there already; returns the new value, or
-    /// `nil` if the variable could not be set. On Windows it sets the process environment block, which the loader
-    /// reads (`GetEnvironmentVariable`).
-    private static func setEnvironmentVariableExtendingValue(_ key: String, _ value: String) -> String? {
+    /// Appends the entries of a path list that a path-list environment variable lacks, so repeated setups do not grow
+    /// it; returns the new value, or `nil` if the variable could not be set. On Windows it sets the process environment
+    /// block, which the loader reads (`GetEnvironmentVariable`).
+    static func setEnvironmentVariableExtendingValue(_ key: String, _ value: String) -> String? {
         let newValue: String
         if let existing = environmentVariable(key), !existing.isEmpty {
-            if existing.split(separator: Character(pathListSeparator)).map(String.init).contains(value) {
-                return existing
-            }
-            newValue = existing + pathListSeparator + value
+            let separator = Character(pathListSeparator)
+            let present = existing.split(separator: separator)
+            let missing = value.split(separator: separator).filter { !present.contains($0) }
+            guard !missing.isEmpty else { return existing }
+            newValue = existing + pathListSeparator + missing.joined(separator: pathListSeparator)
         } else {
             newValue = value
         }
